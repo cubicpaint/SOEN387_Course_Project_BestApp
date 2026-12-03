@@ -41,7 +41,9 @@ try {
     }
     $edge = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
     if (-not (Test-Path -LiteralPath $edge)) { throw 'Edge is unavailable.' }
-    $qaProfilePath = Join-Path $PSScriptRoot ('edge-qa-' + [Guid]::NewGuid().ToString('N'))
+    $qaRootPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'build'
+    New-Item -ItemType Directory -Path $qaRootPath -Force | Out-Null
+    $qaProfilePath = Join-Path $qaRootPath ('edge-qa-' + [Guid]::NewGuid().ToString('N'))
     $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
     $listener.Start()
     $port = $listener.LocalEndpoint.Port
@@ -64,6 +66,16 @@ try {
     try {
         $socket.ConnectAsync([Uri]$target.webSocketDebuggerUrl, $connectDeadline.Token).GetAwaiter().GetResult() | Out-Null
     } finally { $connectDeadline.Dispose() }
+    $stage = 'page navigation and application startup'
+    $ready = $false
+    for ($attempt = 0; $attempt -lt 100; $attempt++) {
+        try {
+            $page = Invoke-Cdp 'Runtime.evaluate' @{expression="document.readyState === 'complete' && typeof loadBarbers === 'function'"; returnByValue=$true}
+            if ($page.result.value -eq $true) { $ready = $true; break }
+        } catch { }
+        Start-Sleep -Milliseconds 100
+    }
+    if (-not $ready) { throw 'Application page did not finish loading.' }
     $stage = 'notification failure browser workflow'
     # Conversion escapes JSON correctly. The resulting expression exists only in
     # process/socket memory and is never written or echoed.
@@ -75,7 +87,7 @@ try {
  const assert = (value,message) => {if (!value) throw Error(message);};
  const until = async test => {const end=Date.now()+15000; while(!test()) {if(Date.now()>end)throw Error('timeout'); await new Promise(r=>setTimeout(r,50));}};
  try {
-  await until(()=>get('email'));
+  await until(()=>get('email') && [...get('barber').options].some(option=>option.value===fixture.barberId));
   get('email').value=fixture.staffEmail; get('password').value=fixture.password;
   get('login-form').requestSubmit(); await until(()=>!get('staff-section').hidden);
   get('staff-barber').value=fixture.barberId;
@@ -113,5 +125,3 @@ try {
     if ($socket) { $socket.Dispose() }
     if ($browser -and -not $browser.HasExited) { Stop-Process -Id $browser.Id -ErrorAction SilentlyContinue }
 }
-
-

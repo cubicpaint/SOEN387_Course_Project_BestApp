@@ -41,6 +41,9 @@ def main():
              str(Path(__file__).with_suffix(".ps1"))],
             input=json.dumps(fixture), capture_output=True, text=True, timeout=120,
         )
+        if result.returncode != 0:
+            # The helper reports fixed stage labels only, never fixture values.
+            print(result.stdout.strip(), file=sys.stderr)
         require(result.returncode == 0, "Real-browser failure visibility/privacy check failed.")
         print("PASS: real Edge confirmation/reminder failures, staff contacts and logout/customer privacy.")
 
