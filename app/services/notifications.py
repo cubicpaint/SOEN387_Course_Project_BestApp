@@ -37,6 +37,8 @@ class ConfirmationWorker:
                 job.ambiguous = True
             appointment = session.get(Appointment, job.appointment_id)
             obsolete = job.obsolete or appointment.status != "confirmed" or appointment.starts_at != job.starts_at
+            if job.kind == "reminder" and now >= job.starts_at:
+                obsolete = True
             if obsolete:
                 job.state = "uncertain" if job.ambiguous else "suppressed"
             elif job.attempts > len(DELAYS) or (job.first_attempt and now + LEASE >= job.first_attempt + WINDOW):
@@ -46,7 +48,7 @@ class ConfirmationWorker:
                     job.first_attempt = now
                     job.sender = self.sender
                     job.payload = json.dumps({"from": self.sender, "to": [job.recipient],
-                                              "subject": "BestApp appointment confirmation", "text": job.message})
+                                              "subject": "BestApp appointment " + job.kind, "text": job.message})
                 job.state = "sending"
                 job.attempts += 1
                 job.claim = str(uuid4())
@@ -71,7 +73,7 @@ class ConfirmationWorker:
             job = session.get(Confirmation, key, with_for_update=True)
             if not job or job.claim != token or job.due_at <= self.clock():
                 return True
-            if job.obsolete:
+            if job.obsolete or (job.kind == "reminder" and self.clock() >= job.starts_at):
                 job.state = "uncertain" if job.ambiguous else "suppressed"
                 self._log(job)
                 return True
@@ -93,7 +95,9 @@ class ConfirmationWorker:
             else:
                 delay = max(result.retry_after, DELAYS[job.attempts - 1])
                 job.due_at = self.clock() + timedelta(seconds=delay)
-                if job.due_at + LEASE >= job.first_attempt + WINDOW:
+                outside_window = job.due_at + LEASE >= job.first_attempt + WINDOW
+                after_start = job.kind == "reminder" and job.due_at >= job.starts_at
+                if outside_window or after_start:
                     job.state = "uncertain" if job.ambiguous else "failed"
                 else:
                     job.state = "queued"
