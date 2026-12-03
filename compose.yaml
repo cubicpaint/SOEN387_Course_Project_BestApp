@@ -54,11 +54,25 @@ services:
       timeout: 6s
       retries: 3
 
+  worker:
+    <<: *application
+    profiles: ["email"]
+    environment:
+      <<: *application-environment
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM: ${RESEND_FROM:-}
+    command: ["python", "-m", "app.worker"]
+    restart: on-failure
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   provision:
     <<: *application
     profiles: ["tools"]
     environment:
       <<: *application-environment
+      BESTAPP_DEMO_EMAIL: ${BESTAPP_DEMO_EMAIL:-}
       BESTAPP_DEMO_PASSWORD: ${BESTAPP_DEMO_PASSWORD:-}
     command: ["python", "-m", "scripts.provision_demo"]
     depends_on:

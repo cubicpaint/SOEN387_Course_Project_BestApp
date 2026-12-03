@@ -98,10 +98,17 @@ def provision_demo(
     password: str,
     *,
     now: datetime | None = None,
+    email_customer: str | None = None,
 ) -> ProvisioningSummary:
     """Provision one transaction; existing passwords, slots and bookings stay intact."""
     validate_demo_password(password)
     windows = demo_block_windows(now if now is not None else datetime.now(UTC))
+    accounts = DEMO_USERS
+    if email_customer:
+        if len(email_customer) > 254 or email_customer.count("@") != 1 or any(c.isspace() for c in email_customer):
+            raise DemoProvisioningError("Set a valid demo customer email address.")
+        demo_id = "usr_email_" + sha256(email_customer.encode()).hexdigest()[:32]
+        accounts = (*accounts, DemoUser(demo_id, email_customer, Role.CUSTOMER))
     users = []
     barbers = []
     users_created = barbers_created = assignments_created = blocks_created = blocks_reused = 0
@@ -110,7 +117,7 @@ def provision_demo(
     try:
         with session_factory() as session, session.begin():
             repository = DemoRepository(session)
-            for demo in DEMO_USERS:
+            for demo in accounts:
                 user = repository.user_by_email(demo.email)
                 if user is None:
                     user = repository.add_user(

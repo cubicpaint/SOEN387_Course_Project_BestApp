@@ -26,7 +26,10 @@ def main() -> int:
                 warnings.simplefilter("error", GetPassWarning)
                 password = getpass("Demo password for newly created accounts (12+ characters): ")
         engine = create_engine_from_settings(settings)
-        summary = provision_demo(create_session_factory(engine), password)
+        options = {}
+        if email := os.getenv("BESTAPP_DEMO_EMAIL"):
+            options["email_customer"] = email
+        summary = provision_demo(create_session_factory(engine), password, **options)
         print(json.dumps(asdict(summary)))
         return 0
     except ValidationError:
