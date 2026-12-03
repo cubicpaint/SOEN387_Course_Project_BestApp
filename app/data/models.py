@@ -12,6 +12,7 @@ from sqlalchemy import (
     Integer,
     MetaData,
     String,
+    Text,
     UniqueConstraint,
     func,
 )
@@ -93,6 +94,7 @@ class Appointment(Base):
             "OR (service = 'both' AND ends_at = starts_at + INTERVAL '60 minutes')",
             name="service_duration",
         ),
+        CheckConstraint("char_length(notes) <= 500", name="notes_length"),
         Index("ix_appointments_customer_status_start", "customer_id", "status", "starts_at"),
         Index("ix_appointments_barber_status_start", "barber_id", "status", "starts_at"),
     )
@@ -103,6 +105,7 @@ class Appointment(Base):
     service: Mapped[str] = mapped_column(String(16))
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    notes: Mapped[str] = mapped_column(Text, default="", server_default="")
     status: Mapped[str] = mapped_column(String(16), default="confirmed", server_default="confirmed")
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
