@@ -1,0 +1,2559 @@
+openapi: 3.1.0
+info:
+  title: BestApp API
+  version: 0.1.0
+  description: |
+    Authored design baseline for one barbershop with multiple barbers.
+    Login, barber listing, availability browsing, atomic booking, own upcoming
+    appointment listing, health checks, time-only customer changes, and
+    assigned-barber staff management are implemented and published.
+    Validation of this document alone does not establish runtime conformance.
+
+    Services are haircut (30 minutes), beard (30 minutes), and both (60 minutes).
+    Availability consists of 30-minute base blocks created from explicitly
+    dated America/Toronto ranges on the :00/:30 grid. A combined appointment
+    needs two consecutive available blocks for the same barber. All API
+    response appointment/block timestamps are UTC instants ending in Z; staff
+    range boundaries carry explicit Toronto offsets. Date queries mean local dates
+    in America/Toronto, including daylight-saving transitions.
+
+    A new appointment must start at least two elapsed hours after the trusted
+    server time used for the booking decision. Exactly two hours is eligible.
+    Intervals include their start and exclude their end, so back-to-back
+    appointments are allowed. A barber and a customer must each be free for
+    the complete interval. Availability results are observations, not holds.
+
+    The agreed customer change cutoff is 24 hours before the existing start,
+    inclusive. A booking made less than 24 hours ahead therefore cannot later
+    be cancelled or rescheduled online by the customer. Clients must explain
+    this restriction before such a booking or replacement is confirmed.
+    Rescheduling changes time only; service and barber remain unchanged.
+
+    Every response has a fresh server-generated X-Correlation-ID for logs
+    and Cache-Control: no-store. Errors contain a stable code, safe message,
+    and retryable flag; never a stack trace, password, token, or database URL.
+    A retryable error permits bounded retry with backoff; booking retries
+    must reuse the same Idempotency-Key and unchanged request.
+    Reject undeclared or repeated query parameters with validation_error.
+
+    JSON bodies must use application/json. Malformed JSON or repeated member
+    names in a JSON object produce invalid_json; syntactically valid values
+    that do not match a request schema produce validation_error. Public
+    operations do not use Authorization headers. Protected operations require
+    exactly one valid bearer Authorization header; repeated headers produce
+    unauthenticated. These input checks never establish a completed booking
+    outcome. Input errors can be rejected before caller authentication; if
+    several input checks fail, any applicable documented input error may be
+    returned. For protected operations, always authenticate and authorize
+    before evaluating booking business rules, replaying an outcome, or reading
+    a customer's appointments. After authorization, if several business rules
+    fail, any applicable documented business rejection may be returned.
+
+    New bookings commit confirmation and eligible 24-hour reminder intents. Assigned staff may review terminal failures.
+    Registration, delivery tracking, and optional appointment notes
+    are not exposed here.
+    Appointment status confirmed means the booking is stored, not that an
+    email has been sent. Future scope is recorded separately in docs.
+x-status: notifications-implemented
+servers:
+  - url: http://localhost:8000
+    description: Local service address; runtime publishes only implemented operations
+tags:
+  - name: Authentication
+  - name: Barbers
+  - name: Availability
+  - name: Appointments
+  - name: Health
+  - name: Staff
+security:
+  - bearerAuth: []
+
+paths:
+  /auth/login:
+    post:
+      operationId: login
+      tags: [Authentication]
+      summary: Authenticate a predefined customer or staff account
+      security: []
+      description: |
+        Accept JSON credentials and return a short-lived signed JWT. Incorrect
+        email and incorrect password produce the same invalid_credentials
+        response to avoid account enumeration. Demo credentials are provisioned
+        outside source control; the examples below are placeholders.
+        Email matching is exact and case-sensitive; input is not trimmed or
+        normalized. Passwords are also used exactly as supplied.
+
+        The server validates password hashes. Protected operations subsequently
+        validate the token signature, allowed algorithm, expiration, issuer,
+        audience, and subject, then enforce service-layer permissions. Client
+        fields and decoded-but-unverified claims cannot establish authority.
+        Staff can log in but cannot use customer-only operations.
+        Login does not require an idempotency key and may issue a new token
+        when repeated. Store browser tokens in memory; no refresh API is exposed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: customer@example.test
+              password: REPLACE_WITH_LOCAL_DEMO_PASSWORD
+      responses:
+        '200':
+          description: Authenticated caller and bearer token
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/CorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              examples:
+                customer:
+                  value:
+                    accessToken: exampleHeader.examplePayload.exampleSignature
+                    tokenType: Bearer
+                    expiresIn: 1800
+                    user:
+                      id: usr_101
+                      role: customer
+                      managedBarberIds: []
+                shopStaff:
+                  value:
+                    accessToken: exampleHeader.exampleStaffPayload.exampleSignature
+                    tokenType: Bearer
+                    expiresIn: 1800
+                    user:
+                      id: usr_201
+                      role: staff
+                      managedBarberIds: [bar_101, bar_102]
+        '400':
+          $ref: '#/components/responses/InvalidJson'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /barbers:
+    get:
+      operationId: listBarbers
+      tags: [Barbers]
+      summary: List the shop's barbers
+      security: []
+      description: |
+        Public display information only, ordered by displayName and then id.
+        No account credentials, contact details, or staff permission records
+        are returned. An empty shop returns 200 with an empty barbers array.
+        Unknown or repeated query parameters receive validation_error.
+      responses:
+        '200':
+          description: All configured barbers
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/CorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BarberListResponse'
+              examples:
+                barbers:
+                  value:
+                    barbers:
+                      - id: bar_101
+                        displayName: Alex
+                      - id: bar_102
+                        displayName: Sam
+                empty:
+                  value:
+                    barbers: []
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /availability:
+    get:
+      operationId: listAvailability
+      tags: [Availability]
+      summary: Find starting slots for one barber, local date, and service
+      security: []
+      description: |
+        Return starts in ascending instant order for the specified barber and
+        America/Toronto date. Each result covers the complete requested duration:
+        a both result needs two consecutive free 30-minute blocks for that barber.
+        slotId identifies the first base block; endTime is the end of the entire
+        requested service, not merely the first block. Only starts on the local
+        :00/:30 grid with at least two hours' notice at evaluation are included.
+        A slot ID keeps the same barber and base-block interval while the
+        database is retained, including after availability changes. It is never
+        reassigned to a different block, so a stale selection cannot silently
+        select another barber or time.
+
+        The local date begins at local midnight and ends at the next local
+        midnight; do not assume a date is always 24 elapsed hours long. Distinct
+        UTC instants and slot IDs distinguish repeated clock times during a
+        daylight-saving fallback. All occupied, past, too-soon, and incomplete
+        intervals are excluded. A known barber with no eligible start, including
+        a past date, returns 200 with an empty slots array. An unknown barber
+        returns barber_not_found. No additional booking-horizon rule is imposed.
+
+        This public operation checks barber availability, not a particular
+        customer's conflicts. It creates no reservation. Booking rechecks both
+        barber availability and the authenticated customer's full interval.
+        Unknown or repeated query parameters receive validation_error.
+      parameters:
+        - name: barberId
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/BarberId'
+          example: bar_101
+        - name: date
+          in: query
+          required: true
+          description: A calendar date in America/Toronto
+          schema:
+            $ref: '#/components/schemas/LocalDate'
+          example: '2026-11-17'
+        - name: service
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/ServiceChoice'
+          example: both
+      responses:
+        '200':
+          description: Duration-aware available starts observed at request evaluation
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/CorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AvailabilityResponse'
+              examples:
+                combined:
+                  value:
+                    barberId: bar_101
+                    date: '2026-11-17'
+                    timeZone: America/Toronto
+                    service: both
+                    durationMinutes: 60
+                    slots:
+                      - slotId: slot_205
+                        startTime: '2026-11-17T15:00:00Z'
+                        endTime: '2026-11-17T16:00:00Z'
+                haircut:
+                  value:
+                    barberId: bar_101
+                    date: '2026-11-17'
+                    timeZone: America/Toronto
+                    service: haircut
+                    durationMinutes: 30
+                    slots:
+                      - slotId: slot_205
+                        startTime: '2026-11-17T15:00:00Z'
+                        endTime: '2026-11-17T15:30:00Z'
+                empty:
+                  value:
+                    barberId: bar_101
+                    date: '2026-11-17'
+                    timeZone: America/Toronto
+                    service: beard
+                    durationMinutes: 30
+                    slots: []
+                utcNextDay:
+                  description: The UTC start is on the next date but the Toronto date is unchanged.
+                  value:
+                    barberId: bar_101
+                    date: '2026-11-17'
+                    timeZone: America/Toronto
+                    service: haircut
+                    durationMinutes: 30
+                    slots:
+                      - slotId: slot_301
+                        startTime: '2026-11-18T00:00:00Z'
+                        endTime: '2026-11-18T00:30:00Z'
+                repeatedLocalTime:
+                  description: Two distinct UTC starts both display as 01:00 during the Toronto clock fallback.
+                  value:
+                    barberId: bar_101
+                    date: '2026-11-01'
+                    timeZone: America/Toronto
+                    service: both
+                    durationMinutes: 60
+                    slots:
+                      - slotId: slot_401
+                        startTime: '2026-11-01T05:00:00Z'
+                        endTime: '2026-11-01T06:00:00Z'
+                      - slotId: slot_403
+                        startTime: '2026-11-01T06:00:00Z'
+                        endTime: '2026-11-01T07:00:00Z'
+                springClockChange:
+                  description: A 60-minute interval displays as 01:30 to 03:30 across the Toronto clock advance.
+                  value:
+                    barberId: bar_101
+                    date: '2026-03-08'
+                    timeZone: America/Toronto
+                    service: both
+                    durationMinutes: 60
+                    slots:
+                      - slotId: slot_501
+                        startTime: '2026-03-08T06:30:00Z'
+                        endTime: '2026-03-08T07:30:00Z'
+        '404':
+          $ref: '#/components/responses/BarberNotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /appointments:
+    post:
+      operationId: bookAppointment
+      tags: [Appointments]
+      summary: Book the authenticated customer's appointment atomically
+      security:
+        - bearerAuth: []
+      description: |
+        Customer role only. Derive customer identity from the verified caller,
+        barber and start from slotId, and duration from service. Reject additional
+        request fields, including customerId, barberId, durationMinutes, role,
+        and notes. No caller-supplied slot version or duration is trusted.
+
+        Claim the complete interval atomically: one block for haircut or beard,
+        two consecutive blocks for both. Concurrent requests cannot double-book
+        a barber or an overlapping customer, including across different barbers.
+        A rejected or rolled-back booking transaction leaves no appointment
+        or partial block allocation. A failed or lost HTTP response can instead
+        have an uncertain outcome; retry it using the same key and request.
+        Unknown starting slots return slot_not_found. Unavailable or incomplete
+        durations return slot_unavailable. A customer's overlap returns
+        customer_overlap. Less than two hours' notice returns
+        booking_notice_violation; exactly two hours is eligible. Use the trusted
+        server decision time, not a client clock. For each new decision, sample
+        one UTC instant after acquiring the required booking concurrency
+        protection and use it for every notice check in that decision. Time
+        spent waiting must not leave an earlier eligibility clock in use.
+        createdAt is not a substitute for this decision instant. A completed
+        outcome replays before taking a new eligibility decision.
+        This response confirms the
+        appointment only; email delivery is not included in this contract.
+
+        Exactly one Idempotency-Key header is required; its value is
+        case-sensitive. Missing, invalid, or repeated values produce
+        validation_error without recording an outcome. Scope keys to the
+        authenticated caller, binding each to HTTP operation and normalized
+        validated request content (slotId and service, ignoring JSON property
+        order and insignificant whitespace). Do not trim or case-fold the string
+        values. Retain completed outcomes for the
+        lifetime of the persisted database; no automatic expiry is defined.
+        An intentional new logical booking uses a new unpredictable key;
+        retries reuse the original key. A corrected request may reuse a key
+        that has no recorded outcome after an input-validation failure.
+
+        After authenticating and authorizing the caller and validating the key
+        and request shape, replay a matching completed outcome before evaluating
+        present-day availability, overlap, or notice rules. Return its original
+        HTTP status and identical JSON body. X-Correlation-ID is fresh for each
+        request and is not part of the stored body. Changed content under the
+        same caller/key returns idempotency_key_conflict and never overwrites
+        the first outcome. Different callers have independent key scopes.
+
+        Concurrent identical requests serialize to one decision and replay that
+        decision; if waiting for completion times out, return service_unavailable
+        and let the client retry with the same key. Persist the original 201 and
+        business rejections slot_not_found, slot_unavailable, customer_overlap,
+        and booking_notice_violation. Commit a successful appointment, all its
+        block claims, and its durable outcome together. A rejected decision may
+        commit its outcome but cannot change appointment/block data. Do not
+        record malformed input, authentication/authorization failures, conflicting
+        key reuse, or transient 500/503 responses as completed outcomes. Following
+        an uncertain response or lost connection, reuse the same key and body.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Exactly one occurrence; header names are case-insensitive but the key value is case-sensitive
+          schema:
+            $ref: '#/components/schemas/IdempotencyKey'
+          example: 123e4567-e89b-42d3-a456-426614174000
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookingRequest'
+            examples:
+              combined:
+                value:
+                  slotId: slot_205
+                  service: both
+              beard:
+                value:
+                  slotId: slot_205
+                  service: beard
+      responses:
+        '201':
+          description: Appointment created, or original creation outcome replayed
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/CorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Appointment'
+              example:
+                id: apt_301
+                barberId: bar_101
+                slotId: slot_205
+                service: both
+                durationMinutes: 60
+                startTime: '2026-11-17T15:00:00Z'
+                endTime: '2026-11-17T16:00:00Z'
+                status: confirmed
+                createdAt: '2026-11-14T18:00:00Z'
+        '400':
+          $ref: '#/components/responses/InvalidJson'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/SlotNotFound'
+        '409':
+          $ref: '#/components/responses/BookingConflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/BookingUnprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    get:
+      operationId: listOwnAppointments
+      tags: [Appointments]
+      summary: List the authenticated customer's upcoming confirmed appointments
+      security:
+        - bearerAuth: []
+      description: |
+        Customer role only. Return appointments owned by the verified caller
+        with status confirmed and startTime greater than or equal to the trusted
+        server time at evaluation, ordered by startTime and then id ascending.
+        Return 200 with an empty appointments array when there are none.
+        No customerId filter or staff access to other customers is exposed.
+        Reject unknown or repeated query parameters with validation_error.
+        Results include the complete service duration, not only the first block.
+      responses:
+        '200':
+          description: The caller's upcoming confirmed appointments
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/CorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppointmentListResponse'
+              examples:
+                upcoming:
+                  value:
+                    appointments:
+                      - id: apt_301
+                        barberId: bar_101
+                        slotId: slot_205
+                        service: both
+                        durationMinutes: 60
+                        startTime: '2026-11-17T15:00:00Z'
+                        endTime: '2026-11-17T16:00:00Z'
+                        status: confirmed
+                        createdAt: '2026-11-14T18:00:00Z'
+                empty:
+                  value:
+                    appointments: []
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /health/live:
+    get:
+      operationId: checkLiveness
+      tags: [Health]
+      summary: Check that the HTTP process responds
+      security: []
+      description: |
+        Public process-only check. A database or email-provider outage does not
+        make a live process fail this check. No database or provider call is made.
+        Unknown or repeated query parameters receive validation_error.
+      responses:
+        '200':
+          description: The HTTP process is alive
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/CorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LivenessResponse'
+              example:
+                status: alive
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /health/ready:
+    get:
+      operationId: checkReadiness
+      tags: [Health]
+      summary: Check readiness to serve requests, including required database schema
+      security: []
+      description: |
+        Public readiness check. Return 503 service_unavailable if the database
+        cannot be reached or the required schema is unavailable. Return only
+        controlled status information; never expose connection strings, schema
+        internals, or exception details. An email-provider outage alone does not
+        make booking unready. Unknown or repeated query parameters receive
+        validation_error.
+      responses:
+        '200':
+          description: Required application and database prerequisites are ready
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/CorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+              example:
+                status: ready
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /appointments/{appointmentId}:
+    get:
+      operationId: getOwnAppointment
+      tags:
+      - Appointments
+      summary: Read current management details for an owned appointment
+      security:
+      - bearerAuth: []
+      description: Customer role and ownership are enforced in the service layer. Unknown or repeated
+        query parameters are rejected. Return the persisted schedule, status, and version, even after
+        cancellation. This is the source for a new mutation's If-Match; the original booking and list
+        representations remain unchanged.
+      parameters:
+      - name: appointmentId
+        in: path
+        required: true
+        description: Appointment owned by the authenticated customer.
+        schema:
+          $ref: '#/components/schemas/AppointmentId'
+      responses:
+        '200':
+          description: Current owned appointment, including cancelled history
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/CorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            ETag:
+              required: true
+              description: Version of this immutable response snapshot; use it as If-Match for a new intent.
+              schema:
+                $ref: '#/components/schemas/VersionMatch'
+              example: '"2"'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagedAppointment'
+              example:
+                id: apt_301
+                barberId: bar_101
+                slotId: slot_206
+                service: both
+                durationMinutes: 60
+                startTime: '2030-01-15T15:30:00Z'
+                endTime: '2030-01-15T16:30:00Z'
+                status: confirmed
+                createdAt: '2030-01-10T18:00:00Z'
+                version: 2
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '404':
+          $ref: '#/components/responses/AppointmentNotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    put:
+      operationId: rescheduleAppointment
+      tags:
+      - Appointments
+      summary: Change only the time of an owned appointment
+      security:
+      - bearerAuth: []
+      description: 'Customer role and ownership are enforced in the service layer. Unknown or repeated
+        query parameters are rejected. Keep the original barber, service, ID, and createdAt. A destination
+        slot for another barber returns barber_change_forbidden; service and barber request fields are
+        invalid. The current appointment must start at least 24 elapsed hours after one trusted decision
+        time sampled after concurrency waits. The destination requires at least two elapsed hours, enabled
+        complete-duration blocks, and no customer overlap excluding this appointment. Both boundaries
+        are inclusive. Protect the union of original and destination blocks in deterministic order: retain
+        shared blocks, acquire additions, release obsolete blocks, and increment appointment version atomically.
+        Any failed reschedule preserves the original appointment, allocations, and versions. A 60-minute
+        10:00 start can move to 10:30 by retaining the 10:30 block. Explain the online-change restriction
+        before confirming a replacement less than 24 hours away. Require one Idempotency-Key and one If-Match.
+        Authenticate and authorize before replay. Matching completed keys replay their original status,
+        JSON body, and snapshot ETag before checking current version, state, cutoff, or availability.
+        Fingerprints bind operation, path, precondition, and normalized content. Successful changes and
+        completed business rejections commit with their recorded outcomes; transient failures do not consume
+        an unfinished key.'
+      parameters:
+      - name: appointmentId
+        in: path
+        required: true
+        description: Appointment owned by the authenticated customer.
+        schema:
+          $ref: '#/components/schemas/AppointmentId'
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Exactly one caller-scoped key; retries keep key, target, precondition, and body unchanged.
+        schema:
+          $ref: '#/components/schemas/IdempotencyKey'
+      - name: If-Match
+        in: header
+        required: true
+        description: Exactly one strong quoted current version. Missing, repeated, malformed, weak, and
+          wildcard values return 422.
+        schema:
+          $ref: '#/components/schemas/VersionMatch'
+      responses:
+        '200':
+          description: Rescheduled appointment or identical recorded result
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/CorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            ETag:
+              required: true
+              description: Version of this immutable response snapshot; use it as If-Match for a new intent.
+              schema:
+                $ref: '#/components/schemas/VersionMatch'
+              example: '"2"'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagedAppointment'
+              example:
+                id: apt_301
+                barberId: bar_101
+                slotId: slot_206
+                service: both
+                durationMinutes: 60
+                startTime: '2030-01-15T15:30:00Z'
+                endTime: '2030-01-15T16:30:00Z'
+                status: confirmed
+                createdAt: '2030-01-10T18:00:00Z'
+                version: 2
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '400':
+          $ref: '#/components/responses/InvalidJson'
+        '404':
+          $ref: '#/components/responses/ManagementNotFound'
+        '409':
+          $ref: '#/components/responses/ManagementConflict'
+        '412':
+          $ref: '#/components/responses/StaleVersion'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ChangeUnprocessable'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RescheduleRequest'
+            example:
+              slotId: slot_206
+    delete:
+      operationId: cancelAppointment
+      tags:
+      - Appointments
+      summary: Cancel an owned appointment and retain its history
+      security:
+      - bearerAuth: []
+      description: Customer role and ownership are enforced in the service layer. Unknown or repeated
+        query parameters are rejected. No request body is accepted. Require the existing start to be at
+        least 24 elapsed hours after the single trusted decision time sampled after concurrency waits.
+        Exactly 24 hours is eligible. Atomically mark cancelled, increment appointment version, and release
+        every allocation once; keep historical scheduling fields and permanent slot identities. Require
+        one Idempotency-Key and one If-Match. Authenticate and authorize before replay. Matching completed
+        keys replay their original status, JSON body, and snapshot ETag before checking current version,
+        state, cutoff, or availability. Fingerprints bind operation, path, precondition, and normalized
+        content. Successful changes and completed business rejections commit with their recorded outcomes;
+        transient failures do not consume an unfinished key.
+      parameters:
+      - name: appointmentId
+        in: path
+        required: true
+        description: Appointment owned by the authenticated customer.
+        schema:
+          $ref: '#/components/schemas/AppointmentId'
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Exactly one caller-scoped key; retries keep key, target, precondition, and body unchanged.
+        schema:
+          $ref: '#/components/schemas/IdempotencyKey'
+      - name: If-Match
+        in: header
+        required: true
+        description: Exactly one strong quoted current version. Missing, repeated, malformed, weak, and
+          wildcard values return 422.
+        schema:
+          $ref: '#/components/schemas/VersionMatch'
+      responses:
+        '200':
+          description: Cancelled history with all active allocations released; identical replay preserves
+            this result
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/CorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            ETag:
+              required: true
+              description: Version of this immutable response snapshot; use it as If-Match for a new intent.
+              schema:
+                $ref: '#/components/schemas/VersionMatch'
+              example: '"3"'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManagedAppointment'
+              example:
+                id: apt_301
+                barberId: bar_101
+                slotId: slot_206
+                service: both
+                durationMinutes: 60
+                startTime: '2030-01-15T15:30:00Z'
+                endTime: '2030-01-15T16:30:00Z'
+                status: cancelled
+                createdAt: '2030-01-10T18:00:00Z'
+                version: 3
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '404':
+          $ref: '#/components/responses/AppointmentNotFound'
+        '409':
+          $ref: '#/components/responses/CancellationConflict'
+        '412':
+          $ref: '#/components/responses/StaleVersion'
+        '422':
+          $ref: '#/components/responses/CancellationUnprocessable'
+  /appointments/{appointmentId}/availability:
+    get:
+      operationId: listReplacementAvailability
+      tags:
+      - Appointments
+      summary: Browse time-only replacements, including reusable own blocks
+      security:
+      - bearerAuth: []
+      description: Customer role and ownership are enforced in the service layer. Unknown or repeated
+        query parameters are rejected. Use the appointment's original barber and service; no barberId
+        or service query is accepted. Treat only this appointment's own allocations as reusable so a 60-minute
+        appointment can move forward by 30 minutes. Other bookings remain unavailable. Return observations,
+        not holds; rescheduling rechecks all eligibility in its transaction. The appointment must be confirmed
+        and outside its 24-hour change cutoff. Apply the two-hour replacement notice, complete duration,
+        and customer overlap excluding this appointment.
+      parameters:
+      - name: appointmentId
+        in: path
+        required: true
+        description: Appointment owned by the authenticated customer.
+        schema:
+          $ref: '#/components/schemas/AppointmentId'
+      - name: date
+        in: query
+        required: true
+        description: Toronto local date for replacement starts.
+        schema:
+          $ref: '#/components/schemas/LocalDate'
+      responses:
+        '200':
+          description: Eligible replacement starts, including an empty slots array
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/CorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AvailabilityResponse'
+              example:
+                barberId: bar_101
+                date: '2030-01-15'
+                timeZone: America/Toronto
+                service: both
+                durationMinutes: 60
+                slots:
+                - slotId: slot_206
+                  startTime: '2030-01-15T15:30:00Z'
+                  endTime: '2030-01-15T16:30:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '404':
+          $ref: '#/components/responses/AppointmentNotFound'
+        '409':
+          $ref: '#/components/responses/AppointmentStateConflict'
+        '422':
+          $ref: '#/components/responses/CancellationUnprocessable'
+
+  /barbers/{barberId}/appointments:
+    get:
+      operationId: listStaffAppointments
+      tags:
+      - Staff
+      summary: List upcoming appointments for an assigned barber
+      security:
+      - bearerAuth: []
+      description: Require staff role and current assignment to the path barber in the service layer,
+        including before replay. Customer accounts and unassigned staff receive forbidden. The shop staff
+        account has all-barber assignments using the same role. Reject undeclared or repeated query parameters.
+        Return confirmed appointments whose start is at or after the trusted server time, ordered by startTime
+        then ID. Expose scheduling fields and customerEmail, never credentials or other barbers' appointments.
+        No query filters are accepted; an empty appointments array is valid.
+      parameters:
+      - name: barberId
+        in: path
+        required: true
+        description: Barber assigned to the current staff caller.
+        schema:
+          $ref: '#/components/schemas/BarberId'
+      responses:
+        '200':
+          description: Upcoming appointments for this assigned barber
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/CorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffAppointmentListResponse'
+              example:
+                appointments:
+                - id: apt_301
+                  barberId: bar_101
+                  service: both
+                  durationMinutes: 60
+                  startTime: '2030-01-15T15:00:00Z'
+                  endTime: '2030-01-15T16:00:00Z'
+                  status: confirmed
+                  createdAt: '2030-01-10T18:00:00Z'
+                  customerEmail: customer@example.test
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BarberNotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /barbers/{barberId}/notification-failures:
+    get:
+      operationId: listNotificationFailures
+      tags:
+      - Staff
+      summary: List notification failures for an assigned barber
+      security:
+      - bearerAuth: []
+      description: Staff assigned to this barber can view failed and uncertain confirmation and reminder attempts and current contact details for manual follow-up.
+      parameters:
+      - name: barberId
+        in: path
+        required: true
+        description: Barber assigned to the current staff caller.
+        schema:
+          $ref: '#/components/schemas/BarberId'
+      responses:
+        '200':
+          description: Notification failures requiring staff follow-up
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/CorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationFailureList'
+              example:
+                failures: []
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BarberNotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /barbers/{barberId}/availability:
+    get:
+      operationId: getStaffAvailability
+      tags:
+      - Staff
+      summary: Read configured availability for one assigned barber and Toronto date
+      security:
+      - bearerAuth: []
+      description: Require staff role and current assignment to the path barber in the service layer,
+        including before replay. Customer accounts and unassigned staff receive forbidden. The shop staff
+        account has all-barber assignments using the same role. Reject undeclared or repeated query parameters.
+        Return enabled and disabled blocks, occupancy, normalized Toronto-offset enabled ranges, and a
+        strong revision ETag. Do not apply customer notice filtering. An unconfigured date may return
+        empty ranges and blocks; after PUT it contains every base block for that local date. Block timestamps
+        remain UTC Z; range offsets match America/Toronto.
+      parameters:
+      - name: barberId
+        in: path
+        required: true
+        description: Barber assigned to the current staff caller.
+        schema:
+          $ref: '#/components/schemas/BarberId'
+      - name: date
+        in: query
+        required: true
+        description: The complete Toronto local date being read or replaced.
+        schema:
+          $ref: '#/components/schemas/LocalDate'
+      responses:
+        '200':
+          description: Configured date and revision, including an empty unconfigured date
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/CorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            ETag:
+              required: true
+              description: Strong revision of this snapshot; successful retry returns the recorded snapshot
+                revision.
+              schema:
+                $ref: '#/components/schemas/RevisionMatch'
+              example: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffAvailability'
+              example:
+                barberId: bar_101
+                date: '2030-01-15'
+                timeZone: America/Toronto
+                ranges: []
+                blocks: []
+                revision: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BarberNotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    put:
+      operationId: replaceStaffAvailability
+      tags:
+      - Staff
+      summary: Replace an assigned barber's availability for one complete Toronto date
+      security:
+      - bearerAuth: []
+      description: Require staff role and current assignment to the path barber in the service layer,
+        including before replay. Customer accounts and unassigned staff receive forbidden. The shop staff
+        account has all-barber assignments using the same role. Reject undeclared or repeated query parameters.
+        The ranges array is the complete desired enabled schedule, not a patch. Empty ranges close the
+        date. Require positive nonoverlapping ranges with local half-hour boundaries and explicit numeric
+        offsets matching Toronto; the final endpoint may be next local midnight. Materialize all 46, 48,
+        or 50 elapsed half-hour blocks between the two local midnights. Preserve permanent identities,
+        reuse disabled blocks, create missing blocks, and disable omitted blocks. Reject the entire edit
+        with availability_occupied if any omitted block is occupied, including an appointment continuing
+        from another date. Never move or cancel appointments. Serialize staff/provisioning writers with
+        a barber lock and protect existing block writes with versions so concurrent bookings cannot be
+        erased. Require one If-Match revision and Idempotency-Key; a stale revision returns 412. Bind
+        the operation, target barber/date, normalized ranges, and precondition to the caller's key. Matching
+        completed requests replay original status/body and snapshot ETag before checking the current revision
+        or occupancy. Commit the entire edit and outcome together. Business rejection rolls back all schedule
+        changes; transient failures do not consume an unfinished key.
+      parameters:
+      - name: barberId
+        in: path
+        required: true
+        description: Barber assigned to the current staff caller.
+        schema:
+          $ref: '#/components/schemas/BarberId'
+      - name: date
+        in: query
+        required: true
+        description: The complete Toronto local date being read or replaced.
+        schema:
+          $ref: '#/components/schemas/LocalDate'
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Exactly one caller-scoped key; reuse unchanged for retries.
+        schema:
+          $ref: '#/components/schemas/IdempotencyKey'
+      - name: If-Match
+        in: header
+        required: true
+        description: Exactly one strong quoted revision from the staff date read.
+        schema:
+          $ref: '#/components/schemas/RevisionMatch'
+      responses:
+        '200':
+          description: Complete replaced date or recorded immutable result
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/CorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            ETag:
+              required: true
+              description: Strong revision of this snapshot; successful retry returns the recorded snapshot
+                revision.
+              schema:
+                $ref: '#/components/schemas/RevisionMatch'
+              example: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffAvailability'
+              example:
+                barberId: bar_101
+                date: '2030-01-15'
+                timeZone: America/Toronto
+                ranges: []
+                blocks:
+                - slotId: slot_closed_0
+                  startTime: '2030-01-15T05:00:00Z'
+                  endTime: '2030-01-15T05:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_1
+                  startTime: '2030-01-15T05:30:00Z'
+                  endTime: '2030-01-15T06:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_2
+                  startTime: '2030-01-15T06:00:00Z'
+                  endTime: '2030-01-15T06:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_3
+                  startTime: '2030-01-15T06:30:00Z'
+                  endTime: '2030-01-15T07:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_4
+                  startTime: '2030-01-15T07:00:00Z'
+                  endTime: '2030-01-15T07:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_5
+                  startTime: '2030-01-15T07:30:00Z'
+                  endTime: '2030-01-15T08:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_6
+                  startTime: '2030-01-15T08:00:00Z'
+                  endTime: '2030-01-15T08:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_7
+                  startTime: '2030-01-15T08:30:00Z'
+                  endTime: '2030-01-15T09:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_8
+                  startTime: '2030-01-15T09:00:00Z'
+                  endTime: '2030-01-15T09:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_9
+                  startTime: '2030-01-15T09:30:00Z'
+                  endTime: '2030-01-15T10:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_10
+                  startTime: '2030-01-15T10:00:00Z'
+                  endTime: '2030-01-15T10:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_11
+                  startTime: '2030-01-15T10:30:00Z'
+                  endTime: '2030-01-15T11:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_12
+                  startTime: '2030-01-15T11:00:00Z'
+                  endTime: '2030-01-15T11:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_13
+                  startTime: '2030-01-15T11:30:00Z'
+                  endTime: '2030-01-15T12:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_14
+                  startTime: '2030-01-15T12:00:00Z'
+                  endTime: '2030-01-15T12:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_15
+                  startTime: '2030-01-15T12:30:00Z'
+                  endTime: '2030-01-15T13:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_16
+                  startTime: '2030-01-15T13:00:00Z'
+                  endTime: '2030-01-15T13:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_17
+                  startTime: '2030-01-15T13:30:00Z'
+                  endTime: '2030-01-15T14:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_18
+                  startTime: '2030-01-15T14:00:00Z'
+                  endTime: '2030-01-15T14:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_19
+                  startTime: '2030-01-15T14:30:00Z'
+                  endTime: '2030-01-15T15:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_20
+                  startTime: '2030-01-15T15:00:00Z'
+                  endTime: '2030-01-15T15:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_21
+                  startTime: '2030-01-15T15:30:00Z'
+                  endTime: '2030-01-15T16:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_22
+                  startTime: '2030-01-15T16:00:00Z'
+                  endTime: '2030-01-15T16:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_23
+                  startTime: '2030-01-15T16:30:00Z'
+                  endTime: '2030-01-15T17:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_24
+                  startTime: '2030-01-15T17:00:00Z'
+                  endTime: '2030-01-15T17:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_25
+                  startTime: '2030-01-15T17:30:00Z'
+                  endTime: '2030-01-15T18:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_26
+                  startTime: '2030-01-15T18:00:00Z'
+                  endTime: '2030-01-15T18:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_27
+                  startTime: '2030-01-15T18:30:00Z'
+                  endTime: '2030-01-15T19:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_28
+                  startTime: '2030-01-15T19:00:00Z'
+                  endTime: '2030-01-15T19:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_29
+                  startTime: '2030-01-15T19:30:00Z'
+                  endTime: '2030-01-15T20:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_30
+                  startTime: '2030-01-15T20:00:00Z'
+                  endTime: '2030-01-15T20:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_31
+                  startTime: '2030-01-15T20:30:00Z'
+                  endTime: '2030-01-15T21:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_32
+                  startTime: '2030-01-15T21:00:00Z'
+                  endTime: '2030-01-15T21:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_33
+                  startTime: '2030-01-15T21:30:00Z'
+                  endTime: '2030-01-15T22:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_34
+                  startTime: '2030-01-15T22:00:00Z'
+                  endTime: '2030-01-15T22:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_35
+                  startTime: '2030-01-15T22:30:00Z'
+                  endTime: '2030-01-15T23:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_36
+                  startTime: '2030-01-15T23:00:00Z'
+                  endTime: '2030-01-15T23:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_37
+                  startTime: '2030-01-15T23:30:00Z'
+                  endTime: '2030-01-16T00:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_38
+                  startTime: '2030-01-16T00:00:00Z'
+                  endTime: '2030-01-16T00:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_39
+                  startTime: '2030-01-16T00:30:00Z'
+                  endTime: '2030-01-16T01:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_40
+                  startTime: '2030-01-16T01:00:00Z'
+                  endTime: '2030-01-16T01:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_41
+                  startTime: '2030-01-16T01:30:00Z'
+                  endTime: '2030-01-16T02:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_42
+                  startTime: '2030-01-16T02:00:00Z'
+                  endTime: '2030-01-16T02:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_43
+                  startTime: '2030-01-16T02:30:00Z'
+                  endTime: '2030-01-16T03:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_44
+                  startTime: '2030-01-16T03:00:00Z'
+                  endTime: '2030-01-16T03:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_45
+                  startTime: '2030-01-16T03:30:00Z'
+                  endTime: '2030-01-16T04:00:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_46
+                  startTime: '2030-01-16T04:00:00Z'
+                  endTime: '2030-01-16T04:30:00Z'
+                  enabled: false
+                  occupied: false
+                - slotId: slot_closed_47
+                  startTime: '2030-01-16T04:30:00Z'
+                  endTime: '2030-01-16T05:00:00Z'
+                  enabled: false
+                  occupied: false
+                revision: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BarberNotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '400':
+          $ref: '#/components/responses/InvalidJson'
+        '409':
+          $ref: '#/components/responses/AvailabilityConflict'
+        '412':
+          $ref: '#/components/responses/StaleVersion'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AvailabilityChangeRequest'
+            examples:
+              close:
+                value:
+                  ranges: []
+              ranges:
+                value:
+                  ranges:
+                  - startTime: '2030-01-15T09:00:00-05:00'
+                    endTime: '2030-01-15T17:00:00-05:00'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Signed, short-lived token from login. Verify signature with a configured
+        allowed algorithm and require valid expiration, issuer, audience, and
+        subject. Customer-only permissions are enforced in the service layer.
+        Never accept caller-supplied role or customer identity as authorization.
+        Protected operations require exactly one Authorization header; repeated
+        headers are rejected as unauthenticated. Public operations do not use it.
+  headers:
+    CorrelationId:
+      required: true
+      description: Fresh server-generated identifier for this request and its logs
+      schema:
+        type: string
+        format: uuid
+      example: 00000000-0000-4000-8000-000000000001
+    NoStore:
+      required: true
+      description: Prevent storage of credentials, personal data, and stale availability
+      schema:
+        type: string
+        const: no-store
+      example: no-store
+    Authenticate:
+      required: true
+      description: Bearer authentication challenge
+      schema:
+        type: string
+        const: Bearer
+      example: Bearer
+    RetryAfter:
+      required: true
+      description: Minimum delay in seconds before a bounded retry
+      schema:
+        type: integer
+        minimum: 1
+      example: 5
+
+  schemas:
+    NotificationFailureList:
+      type: object
+      additionalProperties: false
+      required: [failures]
+      properties:
+        failures:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [appointmentId, startTime, appointmentStatus, customerEmail, outcome, attempts, originalStartTime]
+            properties:
+              notificationType: {type: string, enum: [confirmation, reminder], default: confirmation}
+              appointmentId: {$ref: '#/components/schemas/AppointmentId'}
+              startTime: {type: string, format: date-time}
+              originalStartTime: {type: string, format: date-time}
+              appointmentStatus: {type: string, enum: [confirmed, cancelled]}
+              customerEmail: {type: string}
+              outcome: {type: string, enum: [failed, uncertain]}
+              attempts: {type: integer, minimum: 0}
+    UserId:
+      type: string
+      pattern: '^usr_[A-Za-z0-9_-]+$'
+      maxLength: 64
+      examples: [usr_101]
+    BarberId:
+      type: string
+      pattern: '^bar_[A-Za-z0-9_-]+$'
+      maxLength: 64
+      examples: [bar_101]
+    SlotId:
+      type: string
+      pattern: '^slot_[A-Za-z0-9_-]+$'
+      maxLength: 64
+      description: Stable identity for one barber and 30-minute base-block interval; never reassigned within the retained database
+      examples: [slot_205]
+    AppointmentId:
+      type: string
+      pattern: '^apt_[A-Za-z0-9_-]+$'
+      maxLength: 64
+      examples: [apt_301]
+    ServiceChoice:
+      type: string
+      enum: [haircut, beard, both]
+      description: Haircut and beard each last 30 minutes; both lasts 60 minutes
+      examples: [haircut, beard, both]
+    DurationMinutes:
+      type: integer
+      enum: [30, 60]
+      examples: [30, 60]
+    UTCDateTime:
+      type: string
+      format: date-time
+      pattern: 'Z$'
+      description: UTC instant with seconds, optionally fractional, ending in Z
+      examples: ['2026-11-17T15:00:00Z']
+    LocalDate:
+      type: string
+      format: date
+      pattern: '^\d{4}-\d{2}-\d{2}$'
+      description: Calendar date interpreted in America/Toronto
+      examples: ['2026-11-17']
+    IdempotencyKey:
+      type: string
+      minLength: 1
+      maxLength: 128
+      pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'
+      description: Opaque case-sensitive key for one logical booking; reuse the same value for retries
+      examples: [123e4567-e89b-42d3-a456-426614174000]
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          writeOnly: true
+      examples:
+        - email: customer@example.test
+          password: REPLACE_WITH_LOCAL_DEMO_PASSWORD
+    Caller:
+      type: object
+      additionalProperties: false
+      required: [id, role, managedBarberIds]
+      properties:
+        id:
+          $ref: '#/components/schemas/UserId'
+        role:
+          type: string
+          enum: [customer, staff]
+        managedBarberIds:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/BarberId'
+          description: |
+            Staff availability is limited to explicitly assigned barbers. The
+            shop staff account is assigned all barbers using the same staff
+            role. Customers have an empty array. This response supports display;
+            the server's trusted permission mapping remains authoritative.
+      allOf:
+        - if:
+            properties:
+              role:
+                const: customer
+          then:
+            properties:
+              managedBarberIds:
+                maxItems: 0
+      examples:
+        - id: usr_101
+          role: customer
+          managedBarberIds: []
+        - id: usr_201
+          role: staff
+          managedBarberIds: [bar_101, bar_102]
+    LoginResponse:
+      type: object
+      additionalProperties: false
+      required: [accessToken, tokenType, expiresIn, user]
+      properties:
+        accessToken:
+          type: string
+          pattern: '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$'
+          description: Signed JWT; examples are deliberately nonfunctional placeholders
+        tokenType:
+          type: string
+          const: Bearer
+        expiresIn:
+          type: integer
+          minimum: 1
+          maximum: 3600
+          description: Token lifetime in seconds; configure no more than one hour
+        user:
+          $ref: '#/components/schemas/Caller'
+    Barber:
+      type: object
+      additionalProperties: false
+      required: [id, displayName]
+      properties:
+        id:
+          $ref: '#/components/schemas/BarberId'
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+      examples:
+        - id: bar_101
+          displayName: Alex
+    BarberListResponse:
+      type: object
+      additionalProperties: false
+      required: [barbers]
+      properties:
+        barbers:
+          type: array
+          items:
+            $ref: '#/components/schemas/Barber'
+    BookingRequest:
+      type: object
+      additionalProperties: false
+      required: [slotId, service]
+      properties:
+        slotId:
+          $ref: '#/components/schemas/SlotId'
+        service:
+          $ref: '#/components/schemas/ServiceChoice'
+      examples:
+        - slotId: slot_205
+          service: both
+    AvailableStart:
+      type: object
+      additionalProperties: false
+      required: [slotId, startTime, endTime]
+      properties:
+        slotId:
+          $ref: '#/components/schemas/SlotId'
+        startTime:
+          $ref: '#/components/schemas/UTCDateTime'
+        endTime:
+          $ref: '#/components/schemas/UTCDateTime'
+      examples:
+        - slotId: slot_205
+          startTime: '2026-11-17T15:00:00Z'
+          endTime: '2026-11-17T16:00:00Z'
+    AvailabilityResponse:
+      type: object
+      additionalProperties: false
+      required: [barberId, date, timeZone, service, durationMinutes, slots]
+      properties:
+        barberId:
+          $ref: '#/components/schemas/BarberId'
+        date:
+          $ref: '#/components/schemas/LocalDate'
+        timeZone:
+          type: string
+          const: America/Toronto
+        service:
+          $ref: '#/components/schemas/ServiceChoice'
+        durationMinutes:
+          $ref: '#/components/schemas/DurationMinutes'
+        slots:
+          type: array
+          items:
+            $ref: '#/components/schemas/AvailableStart'
+      allOf:
+        - if:
+            properties:
+              service:
+                enum: [haircut, beard]
+          then:
+            properties:
+              durationMinutes:
+                const: 30
+          else:
+            properties:
+              durationMinutes:
+                const: 60
+    Appointment:
+      type: object
+      additionalProperties: false
+      required: [id, barberId, slotId, service, durationMinutes, startTime, endTime, status, createdAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/AppointmentId'
+        barberId:
+          $ref: '#/components/schemas/BarberId'
+        slotId:
+          $ref: '#/components/schemas/SlotId'
+        service:
+          $ref: '#/components/schemas/ServiceChoice'
+        durationMinutes:
+          $ref: '#/components/schemas/DurationMinutes'
+        startTime:
+          $ref: '#/components/schemas/UTCDateTime'
+        endTime:
+          $ref: '#/components/schemas/UTCDateTime'
+        status:
+          type: string
+          const: confirmed
+          description: Persisted booking; does not indicate an email was sent
+        createdAt:
+          $ref: '#/components/schemas/UTCDateTime'
+          description: Persisted creation timestamp; does not define the eligibility decision clock
+      allOf:
+        - if:
+            properties:
+              service:
+                enum: [haircut, beard]
+          then:
+            properties:
+              durationMinutes:
+                const: 30
+          else:
+            properties:
+              durationMinutes:
+                const: 60
+    VersionMatch:
+      type: string
+      pattern: ^"[1-9][0-9]*"$
+      description: Strong quoted appointment version returned by the management read; wildcard and weak
+        entity tags are not accepted.
+      examples:
+      - '"1"'
+    Revision:
+      type: string
+      minLength: 64
+      maxLength: 64
+      pattern: ^[0-9a-f]{64}$
+      examples:
+      - aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    RevisionMatch:
+      type: string
+      pattern: ^"[0-9a-f]{64}"$
+      minLength: 66
+      maxLength: 66
+      description: Strong quoted revision returned by the staff date read.
+      examples:
+      - '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"'
+    ManagedAppointment:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - barberId
+      - slotId
+      - service
+      - durationMinutes
+      - startTime
+      - endTime
+      - status
+      - createdAt
+      - version
+      properties:
+        id:
+          $ref: '#/components/schemas/AppointmentId'
+        barberId:
+          $ref: '#/components/schemas/BarberId'
+        slotId:
+          $ref: '#/components/schemas/SlotId'
+        service:
+          $ref: '#/components/schemas/ServiceChoice'
+        durationMinutes:
+          $ref: '#/components/schemas/DurationMinutes'
+        startTime:
+          $ref: '#/components/schemas/UTCDateTime'
+        endTime:
+          $ref: '#/components/schemas/UTCDateTime'
+        status:
+          type: string
+          enum:
+          - confirmed
+          - cancelled
+        createdAt:
+          $ref: '#/components/schemas/UTCDateTime'
+          description: Persisted creation timestamp; does not define the eligibility decision clock
+        version:
+          type: integer
+          minimum: 1
+      allOf:
+      - if:
+          properties:
+            service:
+              enum:
+              - haircut
+              - beard
+        then:
+          properties:
+            durationMinutes:
+              const: 30
+        else:
+          properties:
+            durationMinutes:
+              const: 60
+    RescheduleRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - slotId
+      properties:
+        slotId:
+          $ref: '#/components/schemas/SlotId'
+      description: Time-only replacement. Barber and service remain the same; all other request fields are
+        rejected.
+      examples:
+      - slotId: slot_206
+    AvailabilityRange:
+      type: object
+      additionalProperties: false
+      required:
+      - startTime
+      - endTime
+      properties:
+        startTime:
+          type: string
+          format: date-time
+          pattern: '[+-][0-9]{2}:[0-9]{2}$'
+          description: Explicit offset must match America/Toronto at this instant; boundaries align to :00
+            or :30.
+        endTime:
+          type: string
+          format: date-time
+          pattern: '[+-][0-9]{2}:[0-9]{2}$'
+          description: Explicit offset must match America/Toronto at this instant; boundaries align to :00
+            or :30.
+      examples:
+      - startTime: '2026-11-19T09:00:00-05:00'
+        endTime: '2026-11-19T17:00:00-05:00'
+    AvailabilityChangeRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - ranges
+      properties:
+        ranges:
+          type: array
+          items:
+            $ref: '#/components/schemas/AvailabilityRange'
+          maxItems: 50
+          description: Complete desired ranges for the target Toronto date; empty closes that date. Positive,
+            nonoverlapping ranges; the final endpoint may be next local midnight.
+      examples:
+      - ranges: []
+      - ranges:
+        - startTime: '2026-11-19T09:00:00-05:00'
+          endTime: '2026-11-19T17:00:00-05:00'
+    StaffAvailabilityBlock:
+      type: object
+      additionalProperties: false
+      required:
+      - slotId
+      - startTime
+      - endTime
+      - enabled
+      - occupied
+      properties:
+        slotId:
+          $ref: '#/components/schemas/SlotId'
+        startTime:
+          $ref: '#/components/schemas/UTCDateTime'
+        endTime:
+          $ref: '#/components/schemas/UTCDateTime'
+        enabled:
+          type: boolean
+        occupied:
+          type: boolean
+    StaffAvailability:
+      type: object
+      additionalProperties: false
+      required:
+      - barberId
+      - date
+      - timeZone
+      - ranges
+      - blocks
+      - revision
+      properties:
+        barberId:
+          $ref: '#/components/schemas/BarberId'
+        date:
+          $ref: '#/components/schemas/LocalDate'
+        timeZone:
+          type: string
+          const: America/Toronto
+        ranges:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/AvailabilityRange'
+        blocks:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/StaffAvailabilityBlock'
+        revision:
+          $ref: '#/components/schemas/Revision'
+    StaffAppointment:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - barberId
+      - service
+      - durationMinutes
+      - startTime
+      - endTime
+      - status
+      - createdAt
+      - customerEmail
+      properties:
+        id:
+          $ref: '#/components/schemas/AppointmentId'
+        barberId:
+          $ref: '#/components/schemas/BarberId'
+        service:
+          $ref: '#/components/schemas/ServiceChoice'
+        durationMinutes:
+          $ref: '#/components/schemas/DurationMinutes'
+        startTime:
+          $ref: '#/components/schemas/UTCDateTime'
+        endTime:
+          $ref: '#/components/schemas/UTCDateTime'
+        status:
+          type: string
+          const: confirmed
+          description: Persisted booking; does not indicate an email was sent
+        createdAt:
+          $ref: '#/components/schemas/UTCDateTime'
+          description: Persisted creation timestamp; does not define the eligibility decision clock
+        customerEmail:
+          type: string
+          minLength: 1
+          maxLength: 254
+      allOf:
+      - if:
+          properties:
+            service:
+              enum:
+              - haircut
+              - beard
+        then:
+          properties:
+            durationMinutes:
+              const: 30
+        else:
+          properties:
+            durationMinutes:
+              const: 60
+    StaffAppointmentListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - appointments
+      properties:
+        appointments:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffAppointment'
+    AppointmentListResponse:
+      type: object
+      additionalProperties: false
+      required: [appointments]
+      properties:
+        appointments:
+          type: array
+          items:
+            $ref: '#/components/schemas/Appointment'
+    LivenessResponse:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: alive
+    ReadinessResponse:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: ready
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, retryable]
+          properties:
+            code:
+              type: string
+              enum:
+                - invalid_json
+                - invalid_credentials
+                - unauthenticated
+                - forbidden
+                - barber_not_found
+                - slot_not_found
+                - slot_unavailable
+                - customer_overlap
+                - idempotency_key_conflict
+                - unsupported_media_type
+                - validation_error
+                - booking_notice_violation
+                - appointment_not_found
+                - appointment_not_confirmed
+                - barber_change_forbidden
+                - availability_occupied
+                - availability_conflict
+                - stale_version
+                - change_cutoff_violation
+                - internal_error
+                - service_unavailable
+            message:
+              type: string
+              minLength: 1
+              maxLength: 256
+              description: Safe human-readable explanation; clients branch on code
+            retryable:
+              type: boolean
+              description: Whether bounded retry of this request is appropriate
+      examples:
+        - error:
+            code: slot_unavailable
+            message: The complete requested duration is unavailable.
+            retryable: false
+
+  responses:
+    InvalidJson:
+      description: Malformed JSON or repeated JSON object member names; invalid_json. Correct the request before retrying.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  error:
+                    properties:
+                      code: {const: invalid_json}
+                      retryable: {const: false}
+          example:
+            error:
+              code: invalid_json
+              message: The request body is not valid JSON.
+              retryable: false
+    InvalidCredentials:
+      description: Incorrect email or password; invalid_credentials. No token is issued.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        WWW-Authenticate:
+          $ref: '#/components/headers/Authenticate'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  error:
+                    properties:
+                      code: {const: invalid_credentials}
+                      retryable: {const: false}
+          example:
+            error:
+              code: invalid_credentials
+              message: Email or password is incorrect.
+              retryable: false
+    Unauthenticated:
+      description: Missing, forged, expired, or otherwise invalid bearer token; unauthenticated
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        WWW-Authenticate:
+          $ref: '#/components/headers/Authenticate'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  error:
+                    properties:
+                      code: {const: unauthenticated}
+                      retryable: {const: false}
+          example:
+            error:
+              code: unauthenticated
+              message: A valid bearer token is required.
+              retryable: false
+    Forbidden:
+      description: Valid caller lacks customer permission; forbidden. Staff cannot book or list as a customer.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  error:
+                    properties:
+                      code: {const: forbidden}
+                      retryable: {const: false}
+          example:
+            error:
+              code: forbidden
+              message: This operation requires a customer account.
+              retryable: false
+    BarberNotFound:
+      description: Well-formed barberId does not identify a barber; barber_not_found
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  error:
+                    properties:
+                      code: {const: barber_not_found}
+                      retryable: {const: false}
+          example:
+            error:
+              code: barber_not_found
+              message: The requested barber does not exist.
+              retryable: false
+    SlotNotFound:
+      description: Well-formed slotId does not identify a starting block; slot_not_found. This business outcome is recorded.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  error:
+                    properties:
+                      code: {const: slot_not_found}
+                      retryable: {const: false}
+          example:
+            error:
+              code: slot_not_found
+              message: The requested starting slot does not exist.
+              retryable: false
+    BookingConflict:
+      description: |
+        slot_unavailable or customer_overlap is a recorded business rejection.
+        idempotency_key_conflict means this caller already used the key for
+        different normalized content; the original recorded outcome is unchanged.
+        None permits automatic retry as a new booking. After refreshing choices,
+        use a new key for an intentional new attempt.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  error:
+                    properties:
+                      code: {enum: [slot_unavailable, customer_overlap, idempotency_key_conflict]}
+                      retryable: {const: false}
+          examples:
+            unavailable:
+              value:
+                error:
+                  code: slot_unavailable
+                  message: The complete requested duration is unavailable.
+                  retryable: false
+            customerOverlap:
+              value:
+                error:
+                  code: customer_overlap
+                  message: You already have an appointment during this interval.
+                  retryable: false
+            conflictingKey:
+              value:
+                error:
+                  code: idempotency_key_conflict
+                  message: This idempotency key was used for a different request.
+                  retryable: false
+    UnsupportedMediaType:
+      description: Request body is not application/json; unsupported_media_type
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  error:
+                    properties:
+                      code: {const: unsupported_media_type}
+                      retryable: {const: false}
+          example:
+            error:
+              code: unsupported_media_type
+              message: Send the request body as application/json.
+              retryable: false
+    ValidationError:
+      description: |
+        validation_error for missing/invalid values, extra body fields, unknown
+        query parameters, or repeated query parameters. Input failures are not
+        stored as completed idempotency outcomes. Messages do not echo secrets.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  error:
+                    properties:
+                      code: {const: validation_error}
+                      retryable: {const: false}
+          example:
+            error:
+              code: validation_error
+              message: The request does not match the documented input schema.
+              retryable: false
+    BookingUnprocessable:
+      description: |
+        validation_error for invalid request shape or a missing/invalid/repeated
+        Idempotency-Key is not recorded. booking_notice_violation means the
+        start is less than two hours after the server's booking decision time;
+        this business outcome is recorded. Exactly two hours is accepted.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  error:
+                    properties:
+                      code: {enum: [validation_error, booking_notice_violation]}
+                      retryable: {const: false}
+          examples:
+            invalidInput:
+              value:
+                error:
+                  code: validation_error
+                  message: The request does not match the documented input schema.
+                  retryable: false
+            notice:
+              value:
+                error:
+                  code: booking_notice_violation
+                  message: The appointment must start at least two hours from now.
+                  retryable: false
+    InternalError:
+      description: |
+        Controlled unexpected failure; internal_error. No stack trace or
+        infrastructure details are returned. A bounded retry is permitted;
+        booking must reuse its original key and content. Do not persist this
+        transient response as a completed outcome or assume the booking failed.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  error:
+                    properties:
+                      code: {const: internal_error}
+                      retryable: {const: true}
+          example:
+            error:
+              code: internal_error
+              message: The request could not be completed safely.
+              retryable: true
+    ServiceUnavailable:
+      description: |
+        Temporary dependency or transaction-wait failure; service_unavailable.
+        Readiness also uses this for missing required database schema. Honor
+        Retry-After; a booking retry must use the same key and content. This
+        transient response is not stored as a completed idempotency outcome.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  error:
+                    properties:
+                      code: {const: service_unavailable}
+                      retryable: {const: true}
+          example:
+            error:
+              code: service_unavailable
+              message: The service is temporarily unavailable.
+              retryable: true
+
+    AppointmentNotFound:
+      description: The appointment was not found
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Error'
+            - properties:
+                error:
+                  properties:
+                    code:
+                      const: appointment_not_found
+                    retryable:
+                      const: false
+          example:
+            error:
+              code: appointment_not_found
+              message: The appointment was not found.
+              retryable: false
+    ManagementNotFound:
+      description: The appointment or destination slot was not found
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Error'
+            - properties:
+                error:
+                  properties:
+                    code:
+                      enum:
+                      - appointment_not_found
+                      - slot_not_found
+                    retryable:
+                      const: false
+          example:
+            error:
+              code: appointment_not_found
+              message: The appointment or destination slot was not found.
+              retryable: false
+    ManagementConflict:
+      description: The appointment state, replacement, or idempotency binding conflicts with the request
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Error'
+            - properties:
+                error:
+                  properties:
+                    code:
+                      enum:
+                      - appointment_not_confirmed
+                      - barber_change_forbidden
+                      - slot_unavailable
+                      - customer_overlap
+                      - idempotency_key_conflict
+                    retryable:
+                      const: false
+          example:
+            error:
+              code: appointment_not_confirmed
+              message: The appointment state, replacement, or idempotency binding conflicts with the request.
+              retryable: false
+    AvailabilityConflict:
+      description: The availability edit conflicts with an occupied block or concurrent change
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Error'
+            - properties:
+                error:
+                  properties:
+                    code:
+                      enum:
+                      - availability_occupied
+                      - availability_conflict
+                      - idempotency_key_conflict
+                    retryable:
+                      const: false
+          example:
+            error:
+              code: availability_occupied
+              message: The availability edit conflicts with an occupied block or concurrent change.
+              retryable: false
+    StaleVersion:
+      description: The supplied version or revision is stale; refresh before starting a new intent
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Error'
+            - properties:
+                error:
+                  properties:
+                    code:
+                      const: stale_version
+                    retryable:
+                      const: false
+          example:
+            error:
+              code: stale_version
+              message: The supplied version or revision is stale.
+              retryable: false
+    ChangeUnprocessable:
+      description: The change violates its cutoff or replacement notice, or the request is invalid
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Error'
+            - properties:
+                error:
+                  properties:
+                    code:
+                      enum:
+                      - validation_error
+                      - change_cutoff_violation
+                      - booking_notice_violation
+                    retryable:
+                      const: false
+          example:
+            error:
+              code: validation_error
+              message: The change violates its cutoff or replacement notice, or the request is invalid.
+              retryable: false
+
+    AppointmentStateConflict:
+      description: The appointment is no longer confirmed
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Error'
+            - properties:
+                error:
+                  properties:
+                    code:
+                      const: appointment_not_confirmed
+                    retryable:
+                      const: false
+          example:
+            error:
+              code: appointment_not_confirmed
+              message: The appointment is no longer confirmed.
+              retryable: false
+    CancellationConflict:
+      description: The appointment is no longer confirmed or the key is bound to another intent
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Error'
+            - properties:
+                error:
+                  properties:
+                    code:
+                      enum:
+                      - appointment_not_confirmed
+                      - idempotency_key_conflict
+                    retryable:
+                      const: false
+          example:
+            error:
+              code: appointment_not_confirmed
+              message: The appointment is no longer confirmed or the key is bound to another intent.
+              retryable: false
+    CancellationUnprocessable:
+      description: The request is invalid or the appointment is less than 24 hours away
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Error'
+            - properties:
+                error:
+                  properties:
+                    code:
+                      enum:
+                      - validation_error
+                      - change_cutoff_violation
+                    retryable:
+                      const: false
+          example:
+            error:
+              code: validation_error
+              message: The request is invalid or the appointment is less than 24 hours away.
+              retryable: false
