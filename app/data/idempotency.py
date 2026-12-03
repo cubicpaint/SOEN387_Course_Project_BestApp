@@ -21,10 +21,13 @@ def request_fingerprint(operation: str, target: str, content: dict, precondition
     return sha256(encoded).hexdigest()
 
 
-def booking_fingerprint(slot_id: str, service: ServiceChoice, *, operation: str = BOOK_OPERATION) -> str:
+def booking_fingerprint(slot_id: str, service: ServiceChoice, *, operation: str = BOOK_OPERATION, notes: str = "") -> str:
     # Hash validated content rather than its original JSON representation.
     # The caller is a separate database scope; values stay case-sensitive.
     normalized = {"operation": operation, "request": {"slotId": slot_id, "service": service.value}}
+    # Empty notes keep the exact historical encoding for retained old bindings.
+    if notes:
+        normalized["request"]["notes"] = notes
     encoded = json.dumps(normalized, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
     return sha256(encoded).hexdigest()
 
