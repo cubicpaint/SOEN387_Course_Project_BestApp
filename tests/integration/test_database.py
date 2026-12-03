@@ -52,7 +52,7 @@ def appointment(identifier, customer_id="usr_one", service="haircut", minutes=30
 def test_initial_migration_matches_models_and_can_be_repeated(postgres_engine):
     config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
     with postgres_engine.begin() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0001_core"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0002_confirmations"
         assert compare_metadata(MigrationContext.configure(connection), Base.metadata) == []
         config.attributes["connection"] = connection
         command.upgrade(config, "head")
