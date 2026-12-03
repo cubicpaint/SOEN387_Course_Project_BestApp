@@ -24,11 +24,11 @@ Rescheduling changes time only: the original barber and service remain fixed. St
 | [migrations/](migrations/) | Explicit Alembic migration history; initial revision `0001_core` |
 | [compose.yaml](compose.yaml) | PostgreSQL, a one-off migration job, API, and opt-in provisioning command |
 | [scripts/provision_demo.py](scripts/provision_demo.py) | Add demo users, barbers, staff assignments, and future availability |
-| [Runtime foundation verification](scripts/verify_phase2_runtime.py) | Verify live health behavior, restart persistence, and database-outage recovery |
-| [Authentication and browsing verification](scripts/verify_phase3_runtime.py) | Verify live login, public browsing, occupied intervals, and contracted errors using temporary fixtures |
-| [Shared verification fixtures](scripts/phase4_probe.py) | Shared temporary fixtures, authenticated HTTP requests, and response-contract checks for acceptance scripts |
-| [Booking verification](scripts/verify_phase4_runtime.py) | Verify booking, durable outcomes, ownership, and live conformance; optional restart/recreation checks |
-| [Appointment and staff verification](scripts/verify_phase5_runtime.py) | Verify time changes, cancellation, staff schedules, original outcome replay, and live conformance |
+| [Runtime foundation verification](scripts/verify_infrastructure.py) | Verify live health behavior, restart persistence, and database-outage recovery |
+| [Authentication and browsing verification](scripts/verify_authentication_and_browsing.py) | Verify live login, public browsing, occupied intervals, and contracted errors using temporary fixtures |
+| [Shared verification fixtures](scripts/booking_probe.py) | Shared temporary fixtures, authenticated HTTP requests, and response-contract checks for acceptance scripts |
+| [Booking verification](scripts/verify_booking.py) | Verify booking, durable outcomes, ownership, and live conformance; optional restart/recreation checks |
+| [Appointment and staff verification](scripts/verify_appointment_management.py) | Verify time changes, cancellation, staff schedules, original outcome replay, and live conformance |
 | [scripts/demo_booking_concurrency.py](scripts/demo_booking_concurrency.py) | Demonstrate authenticated contention and simultaneous retries against the running API |
 | [app/static/](app/static/) | Packaged HTML, JavaScript, and CSS for the browser workflow |
 
@@ -302,7 +302,7 @@ Optional JavaScript state checks use an installed `node` executable through a sm
 For the running-container acceptance check:
 
 ```powershell
-.\.venv\Scripts\python.exe -m scripts.verify_phase2_runtime
+.\.venv\Scripts\python.exe -m scripts.verify_infrastructure
 ```
 
 Run this separately from the integration suite. It builds/starts this Compose stack, checks live health responses and the published contract, inserts a uniquely named temporary barber, verifies it survives restarts and container recreation with the same volume, and briefly stops PostgreSQL to verify liveness/readiness and recovery. It then removes only its own temporary record and leaves the API/database running. Existing application data is retained.
@@ -311,7 +311,7 @@ For authentication and browsing acceptance, start the API with the current build
 
 ```powershell
 docker compose up -d --build api
-.\.venv\Scripts\python.exe -m scripts.verify_phase3_runtime
+.\.venv\Scripts\python.exe -m scripts.verify_authentication_and_browsing
 ```
 
 This command needs the host development dependencies and the same database/JWT configuration as the API. It inserts a uniquely named temporary customer, barber, four blocks, and an occupied interval; checks real login/token issuance, public browsing, complete service durations, and negative responses against OpenAPI; then removes only its own fixtures. It preserves demonstration data and never prints passwords or tokens. Run the foundation restart/outage checks separately from PostgreSQL integration tests.
@@ -322,7 +322,7 @@ For booking acceptance and the authenticated concurrency demonstration:
 
 ```powershell
 docker compose up -d --build api
-.\.venv\Scripts\python.exe -m scripts.verify_phase4_runtime
+.\.venv\Scripts\python.exe -m scripts.verify_booking
 .\.venv\Scripts\python.exe -m scripts.demo_booking_concurrency
 ```
 
@@ -331,7 +331,7 @@ Both scripts require the host development dependencies, a running current API, a
 To also verify appointments, allocations, and recorded outcomes across API/database restarts and container recreation with the retained named volume:
 
 ```powershell
-.\.venv\Scripts\python.exe -m scripts.verify_phase4_runtime --restart
+.\.venv\Scripts\python.exe -m scripts.verify_booking --restart
 ```
 
 Run restart/outage acceptance separately from integration tests or other demos, because those checks restart shared containers. No script enables unsafe behavior in the deployed API.
@@ -342,7 +342,7 @@ Run the current container, then the live management acceptance check:
 
 ```powershell
 docker compose up -d --build api
-.\.venv\Scripts\python.exe -m scripts.verify_phase5_runtime
+.\.venv\Scripts\python.exe -m scripts.verify_appointment_management
 ```
 
 It authenticates temporary customers and assigned staff, validates the 14 Phase 5 operations against OpenAPI, and verifies time-only rescheduling, a retained shared block, failed-move rollback, production cutoff rejection, cancellation history/release, staff scope, occupied-edit rejection, date closure/reopening, and byte-identical historical replays with the original ETags. Fixtures are several days ahead for successful changes, with separate short-notice records for the production cutoff. Only its temporary records are removed; demonstration data is retained.
@@ -350,7 +350,7 @@ It authenticates temporary customers and assigned staff, validates the 14 Phase 
 For retained-volume persistence of an active reschedule, cancelled history, allocations, staff revisions, and every recorded binding:
 
 ```powershell
-.\.venv\Scripts\python.exe -m scripts.verify_phase5_runtime --restart
+.\.venv\Scripts\python.exe -m scripts.verify_appointment_management --restart
 ```
 
 The optional mode restarts and recreates the API/database containers. Run it separately from integration tests, browser checks, and other demonstrations. It does not change the server clock.
@@ -369,7 +369,7 @@ In the staff panel, select an assigned barber and choose **View confirmation fai
 
 ### Local verification with a controlled provider
 
-With the API and database running, execute `python -m scripts.verify_phase6_runtime` from the activated development environment. This checks booking, correlation, a controlled permanent rejection and authorized follow-up through live HTTP. Keep the email worker stopped during ordinary fixture-based testing. Add `--restart` to verify the retry payload, first-attempt timestamp, next-attempt timestamp and booking replay survive API and database recreation on the existing volume. Run this variant separately from PostgreSQL tests because recreation interrupts other connections.
+With the API and database running, execute `python -m scripts.verify_confirmations` from the activated development environment. This checks booking, correlation, a controlled permanent rejection and authorized follow-up through live HTTP. Keep the email worker stopped during ordinary fixture-based testing. Add `--restart` to verify the retry payload, first-attempt timestamp, next-attempt timestamp and booking replay survive API and database recreation on the existing volume. Run this variant separately from PostgreSQL tests because recreation interrupts other connections.
 
 ### Live Resend demonstration
 
@@ -402,4 +402,4 @@ Foundation acceptance passed retained-data/revision restart/recreation checks an
 2. Choose a future Toronto date, barber, and **Haircut and beard**. Browse starts, read the change-cutoff warning, and confirm. Show the 60-minute appointment in the customer's upcoming list.
 3. Log out and log in as `customer.two@example.com`. Show that the first customer's appointment is absent. Use `/docs` or the acceptance script to demonstrate a protected operation rejecting missing/forged authorization or a valid staff account.
 4. Run `.\.venv\Scripts\python.exe -m scripts.demo_booking_concurrency` to show one winner under contention, full-duration allocation, identical replay, and conflicting key reuse. With `TEST_DATABASE_URL` configured, run the isolated `-k unsafe` command above to contrast the reproduced customer-overlap race with the protected API behavior.
-5. Run `.\.venv\Scripts\python.exe -m scripts.verify_phase5_runtime --restart` to demonstrate appointment changes, staff schedules, persisted appointments and recorded outcomes. Refresh the browser list afterward. Use the Durable booking confirmations section above to exercise the email integration.
+5. Run `.\.venv\Scripts\python.exe -m scripts.verify_appointment_management --restart` to demonstrate appointment changes, staff schedules, persisted appointments and recorded outcomes. Refresh the browser list afterward. Use the Durable booking confirmations section above to exercise the email integration.
