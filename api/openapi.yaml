@@ -49,11 +49,12 @@ info:
     a customer's appointments. After authorization, if several business rules
     fail, any applicable documented business rejection may be returned.
 
-    Registration, email delivery, reminders, and optional appointment notes
+    New bookings commit a confirmation intent. Assigned staff may review terminal failures.
+    Registration, delivery tracking, reminders, and optional appointment notes
     are not exposed here.
     Appointment status confirmed means the booking is stored, not that an
     email has been sent. Future scope is recorded separately in docs.
-x-status: phase-5-implemented
+x-status: phase-6-confirmations
 servers:
   - url: http://localhost:8000
     description: Local service address; runtime publishes only implemented operations
@@ -929,6 +930,48 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /barbers/{barberId}/notification-failures:
+    get:
+      operationId: listNotificationFailures
+      tags:
+      - Staff
+      summary: List confirmation failures for an assigned barber
+      security:
+      - bearerAuth: []
+      description: Staff assigned to this barber can view failed and uncertain confirmation attempts and current contact details for manual follow-up.
+      parameters:
+      - name: barberId
+        in: path
+        required: true
+        description: Barber assigned to the current staff caller.
+        schema:
+          $ref: '#/components/schemas/BarberId'
+      responses:
+        '200':
+          description: Confirmation failures requiring staff follow-up
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/CorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationFailureList'
+              example:
+                failures: []
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BarberNotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /barbers/{barberId}/availability:
     get:
       operationId: getStaffAvailability
@@ -1389,6 +1432,25 @@ components:
       example: 5
 
   schemas:
+    NotificationFailureList:
+      type: object
+      additionalProperties: false
+      required: [failures]
+      properties:
+        failures:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [appointmentId, startTime, appointmentStatus, customerEmail, outcome, attempts, originalStartTime]
+            properties:
+              appointmentId: {$ref: '#/components/schemas/AppointmentId'}
+              startTime: {type: string, format: date-time}
+              originalStartTime: {type: string, format: date-time}
+              appointmentStatus: {type: string, enum: [confirmed, cancelled]}
+              customerEmail: {type: string}
+              outcome: {type: string, enum: [failed, uncertain]}
+              attempts: {type: integer, minimum: 0}
     UserId:
       type: string
       pattern: '^usr_[A-Za-z0-9_-]+$'

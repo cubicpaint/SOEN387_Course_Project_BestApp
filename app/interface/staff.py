@@ -81,6 +81,22 @@ class StaffAppointmentListResponse(BaseModel):
     appointments: list[StaffAppointmentResponse]
 
 
+class NotificationFailure(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    appointmentId: AppointmentId
+    startTime: UTCDateTime
+    originalStartTime: UTCDateTime
+    appointmentStatus: Literal["confirmed", "cancelled"]
+    customerEmail: str
+    attempts: int = Field(ge=0)
+    outcome: Literal["failed", "uncertain"]
+
+
+class NotificationFailureList(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    failures: list[NotificationFailure]
+
+
 class StaffDateQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
     date: LocalDate
@@ -96,6 +112,12 @@ router = APIRouter(tags=["Staff"], dependencies=[
     Depends(HTTPBearer(scheme_name="bearerAuth", bearerFormat="JWT", auto_error=False)),
 ])
 mutation_router = APIRouter(route_class=JSONRoute)
+
+
+@router.get("/barbers/{barberId}/notification-failures", operation_id="listNotificationFailures", response_model=NotificationFailureList)
+def notification_failures(request: Request, barberId: BarberId, caller: Annotated[Caller, Depends(current_caller)]):
+    validate_query(request, set())
+    return NotificationFailureList(failures=request.app.state.staff.notification_failures(caller, barberId))
 
 
 @router.get("/barbers/{barberId}/appointments", operation_id="listStaffAppointments", response_model=StaffAppointmentListResponse)

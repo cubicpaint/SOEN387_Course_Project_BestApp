@@ -29,7 +29,7 @@ MANAGEMENT_PATH = "/appointments/{appointmentId}"
 REPLACEMENT_PATH = "/appointments/{appointmentId}/availability"
 STAFF_AVAILABILITY_PATH = "/barbers/{barberId}/availability"
 STAFF_APPOINTMENTS_PATH = "/barbers/{barberId}/appointments"
-IMPLEMENTED_PATHS |= {MANAGEMENT_PATH, REPLACEMENT_PATH, STAFF_AVAILABILITY_PATH, STAFF_APPOINTMENTS_PATH}
+IMPLEMENTED_PATHS |= {"/barbers/{barberId}/notification-failures", MANAGEMENT_PATH, REPLACEMENT_PATH, STAFF_AVAILABILITY_PATH, STAFF_APPOINTMENTS_PATH}
 APPOINTMENT = {
     "id": "apt_one", "barberId": "bar_one", "slotId": "slot_one", "service": "both",
     "durationMinutes": 60, "startTime": "2030-01-15T15:00:00Z", "endTime": "2030-01-15T16:00:00Z",

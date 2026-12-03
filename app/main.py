@@ -35,10 +35,10 @@ def runtime_openapi() -> dict:
     document = deepcopy(yaml.safe_load(source.read_text(encoding="utf-8")))
     implemented = ("/health/live", "/health/ready", "/auth/login", "/barbers", "/availability", "/appointments",
                    "/appointments/{appointmentId}", "/appointments/{appointmentId}/availability",
-                   "/barbers/{barberId}/appointments", "/barbers/{barberId}/availability")
+                   "/barbers/{barberId}/notification-failures", "/barbers/{barberId}/appointments", "/barbers/{barberId}/availability")
     document["paths"] = {path: document["paths"][path] for path in implemented}
     document["info"]["description"] = "Implemented health, authentication, booking, time-only appointment changes, and assigned-barber staff management."
-    document["x-status"] = "phase-5-implemented"
+    document["x-status"] = "phase-6-confirmations"
     document["servers"] = [{"url": "/", "description": "Current service"}]
     document["tags"] = [{"name": tag} for tag in ("Health", "Authentication", "Barbers", "Availability", "Appointments", "Staff")]
     return document

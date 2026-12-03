@@ -9,7 +9,7 @@ from uuid import uuid4
 from sqlalchemy import exists, select, update
 from sqlalchemy.orm import Session
 
-from app.data.models import Appointment, AvailabilityBlock, Barber, SlotAllocation, StaffBarber, User
+from app.data.models import Appointment, AvailabilityBlock, Barber, Confirmation, SlotAllocation, StaffBarber, User
 from app.domain.appointments import utc_timestamp
 from app.domain.availability import TORONTO, service_duration_minutes
 from app.domain.staff_availability import date_blocks
@@ -58,6 +58,19 @@ class StaffRepository:
 
     def has_assignment(self, staff_id: str, barber_id: str) -> bool:
         return self.session.scalar(select(exists().where(StaffBarber.staff_id == staff_id, StaffBarber.barber_id == barber_id)))
+
+    def notification_failures(self, staff_id: str, barber_id: str):
+        rows = self.session.execute(select(Confirmation, Appointment, User.email)
+            .join(Appointment, Appointment.id == Confirmation.appointment_id)
+            .join(User, User.id == Appointment.customer_id)
+            .join(StaffBarber, StaffBarber.barber_id == Appointment.barber_id)
+            .where(StaffBarber.staff_id == staff_id, Appointment.barber_id == barber_id,
+                   Confirmation.state.in_(("failed", "uncertain")))
+            .order_by(Appointment.starts_at, Confirmation.id))
+        return [dict(appointmentId=apt.id, startTime=utc_timestamp(apt.starts_at),
+                     appointmentStatus=apt.status, originalStartTime=utc_timestamp(job.starts_at),
+                     customerEmail=email, attempts=job.attempts, outcome=job.state)
+                for job, apt, email in rows]
 
     def barber_exists(self, barber_id: str) -> bool:
         return self.session.scalar(select(exists().where(Barber.id == barber_id)))

@@ -27,6 +27,7 @@ CUSTOMER_OPERATIONS = {
     ("/appointments/{appointmentId}/availability", "get"),
 }
 STAFF_OPERATIONS = {
+    ("/barbers/{barberId}/notification-failures", "get"),
     ("/barbers/{barberId}/appointments", "get"),
     ("/barbers/{barberId}/availability", "get"),
     ("/barbers/{barberId}/availability", "put"),

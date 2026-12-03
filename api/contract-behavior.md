@@ -155,3 +155,9 @@ Matching completed requests return their original HTTP status and deterministic 
 Persist successful changes and completed business rejections atomically with the decision. Input, authentication, and authorization errors do not bind a key. Conflicting key reuse preserves the first binding. Transient `500`/`503` outcomes do not intentionally complete an unfinished key; retry the unchanged method, path, body, precondition, and key after an uncertain reply.
 
 An original booking replay after a later reschedule or cancellation still returns the original creation response without changing the current appointment. A prior reschedule replay likewise never reverses a later change. Clients should refresh the current management/list view after resolving a pending intent rather than rendering an old snapshot as current state.
+
+## Confirmation delivery
+
+A successful booking commits one confirmation intent with the appointment and its stored response. Booking and management retries replay their original outcomes. A genuine time change supersedes earlier queued confirmations and enqueues the new time. Cancellation suppresses unsent work. A previously submitted confirmation may still arrive.
+
+Assigned staff use `GET /barbers/{barberId}/notification-failures` to read terminal failures and uncertain outcomes, including historical attempts for changed appointments. The response contains current appointment details for manual follow-up and the original scheduled time. Provider acceptance, API credentials and full message bodies are private operational data.

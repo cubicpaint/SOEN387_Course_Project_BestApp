@@ -49,6 +49,17 @@ class StaffService:
                 raise ServiceUnavailable() from None
             raise
 
+    def notification_failures(self, caller: Caller | None, barber_id: str):
+        staff = require_staff_barber(caller, barber_id)
+        try:
+            with self.session_factory() as session:
+                repository = StaffRepository(session)
+                if not repository.has_assignment(staff.id, barber_id):
+                    raise Forbidden()
+                return repository.notification_failures(staff.id, barber_id)
+        except (OperationalError, TimeoutError):
+            raise ServiceUnavailable() from None
+
     def list_appointments(self, caller: Caller | None, barber_id: str) -> tuple[dict, ...]:
         require_staff_barber(caller, barber_id)
         now = self.clock()
