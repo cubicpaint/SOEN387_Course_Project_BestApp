@@ -82,6 +82,7 @@ class StaffAppointmentListResponse(BaseModel):
 
 
 class NotificationFailure(BaseModel):
+    notificationType: Literal["confirmation", "reminder"] = "confirmation"
     model_config = ConfigDict(extra="forbid")
     appointmentId: AppointmentId
     startTime: UTCDateTime

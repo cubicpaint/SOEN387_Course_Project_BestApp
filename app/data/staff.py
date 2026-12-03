@@ -69,7 +69,7 @@ class StaffRepository:
             .order_by(Appointment.starts_at, Confirmation.id))
         return [dict(appointmentId=apt.id, startTime=utc_timestamp(apt.starts_at),
                      appointmentStatus=apt.status, originalStartTime=utc_timestamp(job.starts_at),
-                     customerEmail=email, attempts=job.attempts, outcome=job.state)
+                     customerEmail=email, attempts=job.attempts, outcome=job.state, notificationType=job.kind)
                 for job, apt, email in rows]
 
     def barber_exists(self, barber_id: str) -> bool:

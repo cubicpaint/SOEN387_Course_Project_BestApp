@@ -49,8 +49,8 @@ info:
     a customer's appointments. After authorization, if several business rules
     fail, any applicable documented business rejection may be returned.
 
-    New bookings commit a confirmation intent. Assigned staff may review terminal failures.
-    Registration, delivery tracking, reminders, and optional appointment notes
+    New bookings commit confirmation and eligible 24-hour reminder intents. Assigned staff may review terminal failures.
+    Registration, delivery tracking, and optional appointment notes
     are not exposed here.
     Appointment status confirmed means the booking is stored, not that an
     email has been sent. Future scope is recorded separately in docs.
@@ -935,10 +935,10 @@ paths:
       operationId: listNotificationFailures
       tags:
       - Staff
-      summary: List confirmation failures for an assigned barber
+      summary: List notification failures for an assigned barber
       security:
       - bearerAuth: []
-      description: Staff assigned to this barber can view failed and uncertain confirmation attempts and current contact details for manual follow-up.
+      description: Staff assigned to this barber can view failed and uncertain confirmation and reminder attempts and current contact details for manual follow-up.
       parameters:
       - name: barberId
         in: path
@@ -948,7 +948,7 @@ paths:
           $ref: '#/components/schemas/BarberId'
       responses:
         '200':
-          description: Confirmation failures requiring staff follow-up
+          description: Notification failures requiring staff follow-up
           headers:
             X-Correlation-ID:
               $ref: '#/components/headers/CorrelationId'
@@ -1444,6 +1444,7 @@ components:
             additionalProperties: false
             required: [appointmentId, startTime, appointmentStatus, customerEmail, outcome, attempts, originalStartTime]
             properties:
+              notificationType: {type: string, enum: [confirmation, reminder], default: confirmation}
               appointmentId: {$ref: '#/components/schemas/AppointmentId'}
               startTime: {type: string, format: date-time}
               originalStartTime: {type: string, format: date-time}
