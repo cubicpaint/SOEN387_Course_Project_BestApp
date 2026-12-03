@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError, TimeoutError
 from sqlalchemy.orm import Session
 
+from app.data import notifications
 from app.data.appointments import AppointmentRepository
 from app.data.idempotency import BOOK_OPERATION, IdempotencyRepository, booking_fingerprint, request_fingerprint
 from app.domain.appointments import (
@@ -190,9 +191,14 @@ class AppointmentService:
                 raise _BusinessRejection(NOTICE_VIOLATION)
             if repository.customer_overlaps(customer.id, destination[0].starts_at, destination[-1].ends_at, exclude_id=appointment_id):
                 raise _BusinessRejection(CUSTOMER_OVERLAP)
+        original_start = appointment.starts_at
         repository.change_allocations(appointment_id, old_ids, new_ids)
         if not repository.update_appointment(appointment, expected_version, destination):
             raise _BusinessRejection(STALE_VERSION)
+        if destination is None or original_start != appointment.starts_at:
+            notifications.supersede(repository.session, appointment.id)
+            if destination:
+                notifications.enqueue(repository.session, appointment)
         return BookingOutcome(200, repository.management_snapshot(appointment))
 
     def book(self, caller: Caller | None, *, slot_id: str, service: ServiceChoice, key: str) -> BookingOutcome:
@@ -269,6 +275,7 @@ class AppointmentService:
         if repository.customer_overlaps(customer_id, blocks[0].starts_at, blocks[-1].ends_at):
             raise _BusinessRejection(CUSTOMER_OVERLAP)
         body = repository.add_appointment(customer_id=customer_id, blocks=blocks, service=service)
+        notifications.enqueue(repository.session, repository.appointment(body["id"]))
         return BookingOutcome(201, body)
 
     def list_own(self, caller: Caller | None) -> tuple[dict, ...]:

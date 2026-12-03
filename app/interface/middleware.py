@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from starlette.datastructures import MutableHeaders
 
+from app.logging import request_correlation
 from app.interface.errors import error_response
 
 logger = logging.getLogger("bestapp.http")
@@ -20,6 +21,7 @@ class RequestContextMiddleware:
             return await self.app(scope, receive, send)
         correlation_id = str(uuid4())
         scope.setdefault("state", {})["correlation_id"] = correlation_id
+        context = request_correlation.set(correlation_id)
         started = monotonic()
         status = 500
         response_started = False
@@ -46,6 +48,7 @@ class RequestContextMiddleware:
             response = error_response(500, "internal_error", "An unexpected error occurred.", retryable=True)
             await response(scope, receive, send_with_headers)
         finally:
+            request_correlation.reset(context)
             route = scope.get("route")
             logger.info("http_request", extra={
                 "event": "http_request", "correlation_id": correlation_id,
