@@ -41,6 +41,8 @@ def test_atomic_intent_failure_and_replay(scenario, session_factory, monkeypatch
         with pytest.raises(RuntimeError):
             book(service)
     assert not jobs(session_factory)
+    with session_factory() as session:
+        assert session.scalar(select(Confirmation.id)) is None
     state = stored_state(session_factory)
     assert [state[key] for key in ("appointments", "allocations", "outcomes")] == [0, 0, 0]
     assert book(service) == book(service)
