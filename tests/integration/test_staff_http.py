@@ -123,7 +123,8 @@ def test_staff_http_upcoming_view_has_authorized_customer_contact(staff_client, 
     assert staff_client.get("/barbers/bar_sam/availability?date=2030-01-15", headers=auth).status_code == 403
 
 
-def test_confirmation_failure_visibility_and_revocation(staff_client, session_factory):
+@pytest.mark.parametrize("kind", ["confirmation", "reminder"])
+def test_confirmation_failure_visibility_and_revocation(staff_client, session_factory, kind):
     client = staff_client
     path = "/barbers/bar_alex/notification-failures"
     token = {"Authorization": authorization(client)}
@@ -137,7 +138,9 @@ def test_confirmation_failure_visibility_and_revocation(staff_client, session_fa
     assert response.status_code == 201
     provider = Mock()
     provider.send.return_value = SendResult("failed")
-    assert ConfirmationWorker(session_factory, provider, "test@example.test").run_once()
+    with session_factory() as session:
+        job = session.scalars(select(Confirmation).where(Confirmation.kind == kind)).one()
+    assert ConfirmationWorker(session_factory, provider, "test@example.test", lambda: job.due_at).run_once(job.id)
     with session_factory.begin() as session:
         assert session.scalar(select(Confirmation.correlation_id)) == response.headers["X-Correlation-ID"]
     result = client.get(path, headers=token)
@@ -146,6 +149,7 @@ def test_confirmation_failure_visibility_and_revocation(staff_client, session_fa
     assert failure["appointmentId"] == response.json()["id"]
     assert failure["appointmentStatus"] == "confirmed" and failure["outcome"] == "failed"
     assert failure["attempts"] == 1 and failure["customerEmail"] == "usr_one@example.test"
+    assert failure["notificationType"] == kind
     with session_factory.begin() as session:
         session.execute(delete(StaffBarber).where(StaffBarber.staff_id == STAFF.id))
     assert client.get(path, headers=token).status_code == 403

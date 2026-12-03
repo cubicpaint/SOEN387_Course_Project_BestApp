@@ -248,9 +248,10 @@ async function main() {
   } else if (scenario === 'staff_failure_privacy') {
     staffIdentity(app);
     const failure = {appointmentId:'apt_example', customerEmail:'private@example.test',
-                     attempts:3, outcome:'uncertain', startTime:'2030-01-15T13:00:00Z', appointmentStatus:'confirmed'};
+                     notificationType:'reminder', attempts:3, outcome:'uncertain', startTime:'2030-01-15T13:00:00Z', appointmentStatus:'confirmed'};
     app.queue.push(response(200,{failures:[failure]})); await app.run('loadFailures()');
     assert.ok(app.nodes.get('staff-failures').children.some(node => node.textContent.includes(failure.customerEmail)));
+    assert.ok(app.nodes.get('staff-failures').children.some(node => node.textContent.includes('reminder uncertain')));
     const old = deferred(); app.queue.push(old.promise); const pending = app.run('loadFailures()');
     app.run('signOut()'); identify(app,'usr_two');
     old.resolve(response(200,{failures:[failure]})); await pending;
