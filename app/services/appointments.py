@@ -198,7 +198,7 @@ class AppointmentService:
         if destination is None or original_start != appointment.starts_at:
             notifications.supersede(repository.session, appointment.id)
             if destination:
-                notifications.enqueue(repository.session, appointment)
+                notifications.enqueue(repository.session, appointment, decision_time)
         return BookingOutcome(200, repository.management_snapshot(appointment))
 
     def book(self, caller: Caller | None, *, slot_id: str, service: ServiceChoice, key: str) -> BookingOutcome:
@@ -275,7 +275,7 @@ class AppointmentService:
         if repository.customer_overlaps(customer_id, blocks[0].starts_at, blocks[-1].ends_at):
             raise _BusinessRejection(CUSTOMER_OVERLAP)
         body = repository.add_appointment(customer_id=customer_id, blocks=blocks, service=service)
-        notifications.enqueue(repository.session, repository.appointment(body["id"]))
+        notifications.enqueue(repository.session, repository.appointment(body["id"]), decision_time)
         return BookingOutcome(201, body)
 
     def list_own(self, caller: Caller | None) -> tuple[dict, ...]:
