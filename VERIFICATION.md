@@ -14,7 +14,7 @@ it does not certify submission, presentation, or student understanding.
 | R03 | Conditional versioned block allocation, uniqueness constraints and customer locks protect complete appointment intervals. [Concurrency tests](tests/integration/test_booking_concurrency.py) reproduce the unprotected overlap race and verify protection; [live demonstration](scripts/demo_booking_concurrency.py) covers five contention/replay scenarios. | Verified in the preceding full regression and live demonstrations. |
 | R04 | JWT signature/claims and current identity are checked; services enforce customer ownership and assigned-barber staff permissions. [Authorization tests](tests/unit/test_authorization.py), [authentication integration](tests/integration/test_authentication.py), and management/staff HTTP tests reject forged tokens and cross-account access. | Existing regression evidence; fresh deployment also rejected a second customer's access with 403. |
 | R05 | Booking, cancellation, rescheduling and staff edits persist request fingerprints and response outcomes. Same-key retries replay; changed intent conflicts. [Booking idempotency](tests/integration/test_booking_idempotency.py) and change/concurrency tests cover sequential and concurrent requests. | Existing regression evidence; fresh deployment replayed the exact booking body after recreation. |
-| R06 | [Error/behavior reference](api/contract-behavior.md), optional booking notes in 0.2.0, [preserved 0.1.0 contract](api/compatibility/openapi-0.1.0.yaml), and [earlier client](scripts/legacy_booking_client.py). | Actual old-server-to-new-server upgrade and strict earlier-client checks passed during Phase 8. |
+| R06 | [Error/behavior reference](api/contract-behavior.md), optional booking notes in 0.2.0, [preserved 0.1.0 contract](api/compatibility/openapi-0.1.0.yaml), and [earlier client](scripts/legacy_booking_client.py). | Actual old-server-to-new-server upgrade and strict earlier-client checks passed during the optional-notes compatibility work. |
 | R07 | Booking and versioned confirmation/reminder intents commit together; [worker service](app/services/notifications.py) invokes [Resend adapter](app/integrations/resend.py) outside DB transactions. Stable keys/payloads, leases, retry deadlines, suppression and staff follow-up cover uncertain/ultimate failure. [Confirmation tests](tests/integration/test_confirmations.py) include process death and a blocked provider with no checked-out DB connection. | Real Resend acceptance and user-confirmed receipt recorded in README; failure/crash tests use controlled providers. Fresh follow-up/UI evidence below. |
 | R08 | [Four ordered migrations](migrations/versions/), real PostgreSQL, populated upgrade tests, and Compose named storage. | Existing migration/regression evidence; fresh recreation retained notes, failed outbox state and exact response replay. |
 | R09 | [Packaged minimal UI](app/static/) supports login, public service-aware browsing, booking/notes, own appointments, time changes, cancellation, assigned-barber schedules/availability and notification follow-up. | Browser coverage and frontend tests described below; no additional application UI was needed. |
@@ -89,7 +89,7 @@ workers stopped while running fixture-based checks.
 ```powershell
 .\.venv\Scripts\python.exe -B -m scripts.verify_operations
 .\.venv\Scripts\python.exe -B -m scripts.verify_notification_ui
-.\.venv\Scripts\python.exe -B -m pytest -q tests/unit/test_frontend.py tests/unit/test_notes_frontend.py tests/unit/test_phase5_frontend.py
+.\.venv\Scripts\python.exe -B -m pytest -q tests/unit/test_frontend.py tests/unit/test_notes_frontend.py tests/unit/test_appointment_management_frontend.py
 .\.venv\Scripts\python.exe -B -m pytest -q tests/unit/test_health.py tests/unit/test_config.py tests/unit/test_auth_config.py tests/unit/test_database_settings.py
 ```
 
@@ -101,5 +101,5 @@ configuration matching that API. Neither command uses real provider credentials
 or sends email. Existing README verification commands cover the other workflows,
 concurrency, migration and contract evolution evidence.
 
-Only the two requested Phase 9 tasks are assessed here. Report/slides preparation,
+Only the two requested final-verification tasks are assessed here. Report/slides preparation,
 rehearsal, access changes, publishing, tagging and submission remain separate work.

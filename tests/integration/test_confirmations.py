@@ -151,7 +151,7 @@ def test_crash_before_send_and_concurrent_claim(scenario, session_factory):
     assert jobs(session_factory)[0].attempts == 2
 
 
-def test_upgrade_populated_phase5_database_preserves_booking(postgres_engine, session_factory):
+def test_upgrade_populated_pre_outbox_database_preserves_booking(postgres_engine, session_factory):
     from alembic import command
     from alembic.config import Config
     from app.data.models import SlotAllocation

@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from tests.unit.test_phase5_frontend import browser_harness
+from tests.unit.test_appointment_management_frontend import browser_harness
 
 ROOT = Path(__file__).resolve().parents[2]
 SCENARIOS = r"""
