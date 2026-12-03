@@ -193,13 +193,14 @@ class AppointmentRepository:
         return False
 
     def add_appointment(
-        self, *, customer_id: str, blocks: tuple[BookingBlock, ...], service: ServiceChoice
+        self, *, customer_id: str, blocks: tuple[BookingBlock, ...], service: ServiceChoice, notes: str = ""
     ) -> dict:
         appointment = Appointment(
             id="apt_" + uuid4().hex,
             customer_id=customer_id,
             barber_id=blocks[0].barber_id,
             service=service.value,
+            notes=notes,
             starts_at=blocks[0].starts_at,
             ends_at=blocks[-1].ends_at,
         )
