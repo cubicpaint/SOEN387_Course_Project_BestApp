@@ -56,7 +56,7 @@ def create_app(settings: Settings | None = None, auth_settings: AuthSettings | N
         yield
         engine.dispose()
 
-    application = FastAPI(title="BestApp API", version="0.1.0", debug=False, lifespan=lifespan)
+    application = FastAPI(title="BestApp API", version="0.2.0", debug=False, lifespan=lifespan)
     application.state.settings = settings
     application.state.auth_settings = auth_settings
     application.state.engine = engine
