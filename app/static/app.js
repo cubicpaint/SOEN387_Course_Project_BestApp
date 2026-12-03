@@ -712,20 +712,20 @@ async function loadFailures() {
   if (!staff() || !user.managedBarberIds.includes(barberId)) return;
   const attempt = ++failureAttempt;
   const output = ui["staff-failures"];
-  output.textContent = "Loading confirmation failures...";
+  output.textContent = "Loading notification failures...";
   try {
     const result = await request(`/barbers/${barberId}/notification-failures`, {headers: {Authorization: `Bearer ${token}`}});
     if (attempt !== failureAttempt) return;
     if (result.status === 401) { signOut("Your session expired."); return; }
     if (!result.ok) { output.textContent = safeMessage(result); return; }
-    output.textContent = result.body.failures.length ? "Manual follow-up" : "No confirmation failures.";
+    output.textContent = result.body.failures.length ? "Manual follow-up" : "No notification failures.";
     for (const failure of result.body.failures) {
       const line = document.createElement("span");
-      line.textContent = `${failure.appointmentId}: ${failure.outcome} after ${failure.attempts} attempt(s). Current appointment: ${failure.startTime} (${failure.appointmentStatus}). Contact ${failure.customerEmail}.`;
+      line.textContent = `${failure.appointmentId}: ${failure.notificationType || "confirmation"} ${failure.outcome} after ${failure.attempts} attempt(s). Current appointment: ${failure.startTime} (${failure.appointmentStatus}). Contact ${failure.customerEmail}.`;
       output.append(document.createElement("br"), line);
     }
   } catch {
-    if (attempt === failureAttempt) output.textContent = "Confirmation failures could not be loaded.";
+    if (attempt === failureAttempt) output.textContent = "Notification failures could not be loaded.";
   }
 }
 

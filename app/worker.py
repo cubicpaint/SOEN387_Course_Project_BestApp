@@ -1,4 +1,4 @@
-"""Run the durable confirmation worker independently of FastAPI."""
+"""Run the durable notification worker independently of FastAPI."""
 
 import argparse
 import logging
@@ -16,7 +16,7 @@ from app.services.notifications import ConfirmationWorker
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--job", help="Process one specific due confirmation and exit.")
+    parser.add_argument("--job", help="Process one specific due notification and exit.")
     args = parser.parse_args()
     configure_logging()
     key, sender = os.getenv("RESEND_API_KEY"), os.getenv("RESEND_FROM")
