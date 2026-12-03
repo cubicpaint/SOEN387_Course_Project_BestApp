@@ -7,7 +7,7 @@
 
 BestApp is a barbershop appointment-booking project. Customers can log in, browse service-aware availability, book a haircut, beard service, or both, view their own upcoming appointments, change appointment times, and cancel. Assigned staff can view upcoming appointments and manage dated barber availability through the same small browser interface or the API.
 
-The runtime includes PostgreSQL, migrations, health checks, structured logs, demo provisioning, authenticated booking and management, atomic block allocation, and durable mutation retries. Booking confirmations and eligible appointment reminders use a PostgreSQL outbox and a separate Resend worker. Optional appointment notes remain future work.
+The runtime includes PostgreSQL, migrations, health checks, structured logs, demo provisioning, authenticated booking and management, atomic block allocation, and durable mutation retries. Booking confirmations and eligible appointment reminders use a PostgreSQL outbox and a separate Resend worker. Customers can include optional plain-text notes when booking.
 
 Rescheduling changes time only: the original barber and service remain fixed. Staff availability edits reject the entire change if it would remove an occupied block. The verification record below describes the completed checks.
 
@@ -15,7 +15,7 @@ Rescheduling changes time only: the original barber and service remain fixed. St
 
 | File | Purpose |
 | --- | --- |
-| [api/openapi.yaml](api/openapi.yaml) | OpenAPI 3.1 specification, version `0.1.0`, with request/response schemas and examples |
+| [api/openapi.yaml](api/openapi.yaml) | OpenAPI 3.1 specification, version `0.2.0`, with request/response schemas and examples |
 | [api/contract-behavior.md](api/contract-behavior.md) | Design reference for caller permissions, booking boundaries, errors, retry decisions, and required runtime checks |
 | [tests/contract/test_openapi.py](tests/contract/test_openapi.py) | Tests for the specification, examples, and schema constraints |
 | [requirements-dev.txt](requirements-dev.txt) | Development installation and pinned contract/HTTP test tools |
@@ -29,6 +29,7 @@ Rescheduling changes time only: the original barber and service remain fixed. St
 | [Shared verification fixtures](scripts/booking_probe.py) | Shared temporary fixtures, authenticated HTTP requests, and response-contract checks for acceptance scripts |
 | [Booking verification](scripts/verify_booking.py) | Verify booking, durable outcomes, ownership, and live conformance; optional restart/recreation checks |
 | [Appointment and staff verification](scripts/verify_appointment_management.py) | Verify time changes, cancellation, staff schedules, original outcome replay, and live conformance |
+| [Contract evolution verification](scripts/verify_contract_evolution.py) | Exercise the preserved 0.1.0 client, optional notes, migration and exact replay; optional upgrade/recreation checks |
 | [Reminder verification](scripts/verify_reminders.py) | Verify controlled-clock reminder timing, retries, change suppression and staff follow-up; optional recreation check |
 | [scripts/demo_booking_concurrency.py](scripts/demo_booking_concurrency.py) | Demonstrate authenticated contention and simultaneous retries against the running API |
 | [app/static/](app/static/) | Packaged HTML, JavaScript, and CSS for the browser workflow |
@@ -137,7 +138,7 @@ Both operations are public and ignore authorization headers. Browsing does not r
 
 ## Book and view appointments
 
-Send `POST /appointments` with exactly one `Authorization: Bearer <token>` header, exactly one `Idempotency-Key` header, and `Content-Type: application/json`. Its body contains only `slotId` and `service`, for example `{"slotId":"slot_example","service":"both"}` using a currently browsable slot. The key is case-sensitive, 1-128 characters, and matches `^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`; generate a new unpredictable key for each new booking intent. The server derives the customer, barber, start, and duration. Extra customer, role, barber, duration, or notes fields are rejected.
+Send `POST /appointments` with exactly one `Authorization: Bearer <token>` header, exactly one `Idempotency-Key` header, and `Content-Type: application/json`. Its body contains `slotId` and `service`, with optional `notes`, for example `{"slotId":"slot_example","service":"both"}` using a currently browsable slot. The key is case-sensitive, 1-128 characters, and matches `^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`; generate a new unpredictable key for each new booking intent. The server derives the customer, barber, start, and duration. Extra customer, role, barber, and duration fields are rejected.
 
 A successful request returns `201` with the appointment and its full 30- or 60-minute interval. A combined service allocates two consecutive blocks together. Competing barber allocations return `409 slot_unavailable`; overlapping appointments for the same customer, including different barbers, return `409 customer_overlap`. Intervals include their start and exclude their end, so back-to-back appointments are allowed. A start inside the two-hour notice boundary returns `422 booking_notice_violation`; a missing starting slot returns `404 slot_not_found`.
 
@@ -207,7 +208,7 @@ The first migration creates `users`, `barbers`, `staff_barbers`, `availability_b
 
 Booking uses the existing schema in one explicitly `READ COMMITTED` transaction. It first locks the customer's user row, serializing that customer's booking attempts across all barbers and keys. A fresh statement after acquiring that lock sees the preceding transaction's completed outcome and appointments. Each required block is claimed with a conditional update that checks its version, enabled state, and lack of allocation, then increments its version. Blocks are claimed in time order; another customer's stale claim fails instead of overwriting a winner. The unique allocation primary key remains a final database guard.
 
-The booking decision runs inside a savepoint. If either block claim, notice, or customer-overlap check fails, that savepoint rolls back every claim and version change before the outer transaction stores the business rejection. For success, the appointment, all allocations, and the completed idempotency response commit together. A transient or unexpected failure rolls back the unfinished transaction rather than recording a transient outcome; retrying the original key discovers any outcome that committed before its reply was lost. The trusted decision clock is sampled once after customer and block waits. The confirmation intent commits in this same transaction. Migration `0002_confirmations` adds its outbox. Migration `0003_notification_kinds` allows a confirmation and reminder per appointment version while preserving earlier provider payloads and keys. Existing bookings receive no automatic reminder backfill.
+The booking decision runs inside a savepoint. If either block claim, notice, or customer-overlap check fails, that savepoint rolls back every claim and version change before the outer transaction stores the business rejection. For success, the appointment, all allocations, and the completed idempotency response commit together. A transient or unexpected failure rolls back the unfinished transaction rather than recording a transient outcome; retrying the original key discovers any outcome that committed before its reply was lost. The trusted decision clock is sampled once after customer and block waits. The confirmation intent commits in this same transaction. Migration `0002_confirmations` adds its outbox. Migration `0003_notification_kinds` allows a confirmation and reminder per appointment version while preserving earlier provider payloads and keys. Existing bookings receive no automatic reminder backfill. Migration `0004_booking_notes` adds optional booking notes with an empty value for earlier appointments.
 
 Appointment changes take the same customer lock, protect the owned appointment/version, and update the union of source/destination blocks in barber/start/ID order. Shared allocations stay attached to the appointment; only new/obsolete allocations are added/released. Cancellation uses the same protection and retains the cancelled row. Staff writes lock their caller and barber before editing blocks; the barber's `FOR NO KEY UPDATE` lock serializes schedule writers while allowing booking's foreign-key checks to proceed. Block version checks prevent an edit from disabling a concurrent booking. No network calls occur inside these transactions.
 
@@ -216,7 +217,7 @@ Appointment changes take the same customer lock, protect the owned appointment/v
 | Operation | Behavior |
 | --- | --- |
 | `GET /health/live` | `200 {"status":"alive"}`; no database or provider call |
-| `GET /health/ready` | `200 {"status":"ready"}` when PostgreSQL, revision `0003_notification_kinds`, and required tables/columns are present; otherwise controlled `503` |
+| `GET /health/ready` | `200 {"status":"ready"}` when PostgreSQL, revision `0004_booking_notes`, and required tables/columns are present; otherwise controlled `503` |
 
 Both operations are public and ignore authorization headers. Query parameters are rejected with `422 validation_error`. Responses carry a fresh UUID `X-Correlation-ID` and `Cache-Control: no-store`. Dependency failures use the contract's `service_unavailable` error with `retryable: true` and `Retry-After: 5`; unexpected failures return a safe `500 internal_error` without a traceback.
 
@@ -399,6 +400,33 @@ The demonstration controls only its local worker clock and provider. It verifies
 ### Actual Resend evidence
 
 On December 3, 2026, the explicit demonstration created appointment `apt_a73a882dcbe34a7f90bfd33065242182` through the running API. Its confirmation `3a274128-9359-4442-b25e-d359ca21436d` was accepted on the first attempt with provider ID `01a23d13-fb68-729b-bcfd-6366bc00a5ce`. The user confirmed receipt in the configured mailbox. The booking and accepted outbox row are retained for inspection. This evidence is separate from the controlled provider failure tests.
+
+## Compatible booking notes
+
+Contract 0.2.0 accepts optional `notes` on `POST /appointments`. Notes are saved with the appointment and retained through time changes and cancellation. The booking interface has a small optional notes field. Notes are input/storage data; existing appointment and staff response schemas continue to validate against the preserved contract.
+
+```json
+{"slotId": "slot_example", "service": "haircut", "notes": "First visit"}
+```
+
+Notes may contain up to 500 Unicode characters, including whitespace and newlines. Their exact content participates in the idempotency fingerprint. Omitted notes and an empty string have the original request identity. Null, non-string values, oversized text, NUL and unpaired surrogates produce `422 validation_error`. After an uncertain reply, retry the original notes with the original key. An empty field submits the original two-field request. The pending tab-scoped request includes notes when present, so reload and retry preserve their exact value; account transitions clear the visible input.
+
+The [preserved 0.1.0 contract](api/compatibility/openapi-0.1.0.yaml) and [original client](scripts/legacy_booking_client.py) supply independent compatibility evidence. The client uses the earlier slot/service request and validates responses against the earlier strict schemas, including a list containing newer bookings with notes. Its [provenance](api/compatibility/README.md) identifies the original commit and normalized contract hash. Current application/contract version is 0.2.0.
+
+For the running 0.2.0 API:
+
+```powershell
+.\.venv\Scripts\python.exe -B -m scripts.verify_contract_evolution
+.\.venv\Scripts\python.exe -B -m scripts.verify_contract_evolution --restart
+```
+
+During the initial development upgrade, `--upgrade --restart` first booked against the real running 0.1.0 image, built/migrated 0.2.0, and verified the original raw response, original fingerprint and outbox records. That mode requires the older image to be running. The default command repeats client compatibility against the current API. The isolated PostgreSQL migration test reproduces a populated pre-notes schema on demand:
+
+```powershell
+.\.venv\Scripts\python.exe -B -m pytest -q tests/integration/test_booking_notes_upgrade.py
+```
+
+Set `TEST_DATABASE_URL` as described in the test setup. Recreation commands interrupt other database connections and should run separately from integration tests. Verification creates unique temporary fixtures, removes its own fixtures and sends no email.
 
 ## Verification results
 

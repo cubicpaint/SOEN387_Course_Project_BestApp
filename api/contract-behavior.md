@@ -27,7 +27,7 @@ Login matches the stored email exactly, including case, and does not trim or nor
 
 Booking requires exactly one `Idempotency-Key` header; a missing, duplicate, or malformed key returns `422 validation_error`. Unknown or repeated query parameters are rejected. Duplicate JSON object member names are malformed input, including duplicates inside nested objects.
 
-Booking accepts only `slotId` and `service`. The server derives customer identity from the verified caller, barber and start from the slot, and duration from the service. Client-supplied customer, barber, duration, role, and notes fields are rejected. The appointment response confirms its stored state; it does not promise email delivery.
+Booking accepts `slotId`, `service` and optional `notes`. The server derives customer identity from the verified caller, barber and start from the slot, and duration from the service. Client-supplied customer, barber, duration, and role fields are rejected. The appointment response confirms its stored state; it does not promise email delivery.
 
 ## Time, availability, and interval decisions
 
@@ -169,3 +169,11 @@ For a new successful booking, reminder eligibility is based on the same trusted 
 For an actual reschedule, apply the same rule to the new start and the rescheduling decision time. Suppress the earlier outstanding jobs within the change transaction and create distinct replacement jobs. Matching mutation retries and unchanged-time updates preserve their existing notification intent. Cancellation suppresses unsent reminder work. UTC elapsed time governs eligibility across local dates and DST.
 
 A worker recovering after downtime checks the current appointment and suppresses unsent reminders at or after appointment start. Potentially accepted attempts retain an uncertain status for staff. Retry scheduling preserves immutable payloads and provider keys and stops before appointment start. The assigned-staff failure response may include optional `notificationType`, either `confirmation` or `reminder`. Existing failure shapes without that field remain valid.
+
+## Optional booking notes and compatibility
+
+The 0.2.0 booking request adds optional plain-text `notes` of up to 500 Unicode characters. Omitted notes and `""` share the original fingerprint encoding, preserving old database bindings. Other text is stored and fingerprinted exactly, including whitespace and Unicode composition. Null, non-string values, oversized text, NUL and unpaired surrogates are invalid. Input rejection leaves the key unbound. A valid request with changed notes under a completed key returns the existing idempotency conflict.
+
+The appointment, notes, allocations, notification intents and outcome commit in the existing booking transaction. Rescheduling and cancellation retain the stored notes. Appointment response representations use the preserved earlier schemas, allowing the frozen client to validate old and newer bookings together. The browser freezes notes in the pending request and restores them on an uncertain retry.
+
+Migration 0004_booking_notes supplies an empty value for earlier appointments and preserves existing allocations, outcomes, fingerprints and outbox records. The compatibility directory and verification script preserve the original contract/client evidence. A real 0.1.0-to-0.2.0 runtime upgrade and populated-schema tests exercise the change.
