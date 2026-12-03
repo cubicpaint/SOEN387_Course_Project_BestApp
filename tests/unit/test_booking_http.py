@@ -43,7 +43,7 @@ def test_booking_returns_direct_appointment_and_forwards_trusted_customer(client
     assert response.status_code == 201
     assert response.json() == APPOINTMENT
     client.app.state.appointments.book.assert_called_once_with(
-        Caller("usr_one", Role.CUSTOMER), slot_id="slot_one", service=ServiceChoice.BOTH, key="booking-one",
+        Caller("usr_one", Role.CUSTOMER), slot_id="slot_one", service=ServiceChoice.BOTH, key="booking-one", notes="",
     )
 
 
@@ -106,7 +106,7 @@ def test_all_contracted_key_formats_are_accepted(client, key):
 
 @pytest.mark.parametrize("field,value", [
     ("customerId", "usr_other"), ("barberId", "bar_other"), ("durationMinutes", 30),
-    ("role", "staff"), ("notes", "later feature"),
+    ("role", "staff"),
 ])
 def test_booking_rejects_injected_fields(client, field, value):
     response = client.post("/appointments", json={**BODY, field: value}, headers=HEADERS)
@@ -169,3 +169,19 @@ def test_booking_failures_are_safe_and_have_retry_headers(client, failure, statu
     assert "private database details" not in response.text
     if status == 503:
         assert response.headers["Retry-After"] == "5"
+
+
+@pytest.mark.parametrize("notes", ["", "First visit", "  spaces  ", "one\ntwo", "x" * 500, "\U0001f600" * 500])
+def test_booking_passes_exact_notes_to_service(client, notes):
+    response = client.post("/appointments", json={**BODY, "notes": notes}, headers=HEADERS)
+    assert response.status_code == 201
+    assert client.app.state.appointments.book.call_args.kwargs["notes"] == notes
+
+
+@pytest.mark.parametrize("notes", [None, 1, True, [], {}, "x" * 501, "\U0001f600" * 501, "\x00", "\ud800"])
+def test_invalid_notes_do_not_reach_service(client, notes):
+    import json
+    response = client.post("/appointments", content=json.dumps({**BODY, "notes": notes}).encode(), headers={**HEADERS, "Content-Type": "application/json"})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_error"
+    client.app.state.appointments.book.assert_not_called()
