@@ -54,7 +54,7 @@ def main():
         with sessions() as session:
             job = session.scalars(select(Confirmation).join(Appointment, Appointment.id == Confirmation.appointment_id)
                 .join(User, User.id == Appointment.customer_id).where(Appointment.id == appointment_id,
-                    User.email == config["BESTAPP_DEMO_EMAIL"], Confirmation.obsolete.is_(False))).one()
+                    User.email == config["BESTAPP_DEMO_EMAIL"], Confirmation.obsolete.is_(False), Confirmation.kind == "confirmation")).one()
             job_id = job.id
             print(json.dumps({"appointmentId": appointment_id, "jobId": job.id,
                               "correlationId": job.correlation_id}), flush=True)

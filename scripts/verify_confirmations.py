@@ -29,7 +29,7 @@ def main():
         sessions = create_session_factory(probe.engine)
         with sessions() as session:
             job = session.scalars(select(Confirmation).where(
-                Confirmation.appointment_id == booked.body["id"])).one()
+                Confirmation.appointment_id == booked.body["id"], Confirmation.kind == "confirmation")).one()
             require(job.correlation_id == booked.correlation_id, "Missing booking correlation.")
         now = datetime.now(UTC)
         if args.restart:
