@@ -17,6 +17,7 @@ from app.domain.appointments import (
 from app.domain.availability import eligible_starts, local_date_bounds, service_duration_minutes
 from app.domain.identity import Caller
 from app.domain.types import ServiceChoice
+from app.domain.notes import validate_notes
 from app.services.authorization import require_customer, require_owner
 from app.services.errors import ServiceUnavailable, Unauthenticated
 
@@ -201,9 +202,10 @@ class AppointmentService:
                 notifications.enqueue(repository.session, appointment, decision_time)
         return BookingOutcome(200, repository.management_snapshot(appointment))
 
-    def book(self, caller: Caller | None, *, slot_id: str, service: ServiceChoice, key: str) -> BookingOutcome:
+    def book(self, caller: Caller | None, *, slot_id: str, service: ServiceChoice, key: str, notes: str = "") -> BookingOutcome:
         customer = require_customer(caller)
-        fingerprint = booking_fingerprint(slot_id, service)
+        notes = validate_notes(notes)
+        fingerprint = booking_fingerprint(slot_id, service, notes=notes)
         try:
             with self.session_factory() as session, session.begin():
                 repository = AppointmentRepository(session)
@@ -221,7 +223,7 @@ class AppointmentService:
                     # while the outer transaction retains its customer lock
                     # and can commit that rejection as a completed outcome.
                     with session.begin_nested():
-                        outcome = self._decide(repository, customer.id, slot_id, service)
+                        outcome = self._decide(repository, customer.id, slot_id, service, notes)
                 except _BusinessRejection as error:
                     outcome = deepcopy(error.outcome)
                 except IntegrityError as error:
@@ -250,7 +252,7 @@ class AppointmentService:
             raise
 
     def _decide(
-        self, repository: AppointmentRepository, customer_id: str, slot_id: str, service: ServiceChoice
+        self, repository: AppointmentRepository, customer_id: str, slot_id: str, service: ServiceChoice, notes: str = ""
     ) -> BookingOutcome:
         starting = repository.starting_block(slot_id)
         if starting is None:
@@ -274,7 +276,7 @@ class AppointmentService:
             raise _BusinessRejection(NOTICE_VIOLATION)
         if repository.customer_overlaps(customer_id, blocks[0].starts_at, blocks[-1].ends_at):
             raise _BusinessRejection(CUSTOMER_OVERLAP)
-        body = repository.add_appointment(customer_id=customer_id, blocks=blocks, service=service)
+        body = repository.add_appointment(customer_id=customer_id, blocks=blocks, service=service, notes=notes)
         notifications.enqueue(repository.session, repository.appointment(body["id"]), decision_time)
         return BookingOutcome(201, body)
 
