@@ -245,6 +245,16 @@ async function main() {
     app.run('signOut()'); identify(app,'usr_two');
     old.resolve(response(200,{appointments:[{...appointment,customerEmail:'private@example.com'}]})); await first;
     assert.equal(app.nodes.get('staff-appointments').children.length,0);
+  } else if (scenario === 'staff_failure_privacy') {
+    staffIdentity(app);
+    const failure = {appointmentId:'apt_example', customerEmail:'private@example.test',
+                     attempts:3, outcome:'uncertain', startTime:'2030-01-15T13:00:00Z', appointmentStatus:'confirmed'};
+    app.queue.push(response(200,{failures:[failure]})); await app.run('loadFailures()');
+    assert.ok(app.nodes.get('staff-failures').children.some(node => node.textContent.includes(failure.customerEmail)));
+    const old = deferred(); app.queue.push(old.promise); const pending = app.run('loadFailures()');
+    app.run('signOut()'); identify(app,'usr_two');
+    old.resolve(response(200,{failures:[failure]})); await pending;
+    assert.equal(app.nodes.get('staff-failures').children.length,0);
   } else if (scenario === 'staff_unassigned') {
     staffIdentity(app,[]); app.nodes.get('staff-barber').value = 'bar_one';
     const count = app.calls.length;
@@ -320,7 +330,7 @@ main().catch(error => { console.error(error); process.exitCode = 1; });
     "cancel_restore", "expired_change", "management_account_race", "mutation_account_race", "replacement_race", "stale_change",
     "staff_editor", "staff_edit_local_range", "staff_edit_summer_range", "staff_preserve_repeated_hour",
     "staff_close_retry", "staff_occupied_rejection", "staff_selection_race", "staff_list_account_race",
-    "staff_unassigned", "staff_invalid_local_time", "staff_dst_offsets",
+    "staff_failure_privacy", "staff_unassigned", "staff_invalid_local_time", "staff_dst_offsets",
     "missing_restored_key", "unrelated_success", "wrong_cancel_state", "wrong_staff_target", "revoked_permission",
     "logout_clears_summary",
 ])

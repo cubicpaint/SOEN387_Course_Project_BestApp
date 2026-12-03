@@ -11,7 +11,7 @@ const ui = Object.fromEntries([
   "cancel-appointment-button", "close-management-button", "change-result-section", "change-status", "change-retry-button",
   "staff-section", "staff-availability-form", "staff-barber", "staff-date", "staff-load-button", "staff-editor",
   "staff-availability-status", "staff-configured", "staff-ranges", "staff-add-range-button", "staff-close-date",
-  "staff-save-button", "staff-appointments-button", "staff-appointments-status", "staff-appointments",
+  "staff-failures", "staff-failures-button", "staff-save-button", "staff-appointments-button", "staff-appointments-status", "staff-appointments",
 ].map((id) => [id, element(id)]));
 const services = { haircut: "Haircut", beard: "Beard", both: "Haircut and beard" };
 const barberNames = new Map();
@@ -45,6 +45,7 @@ let managementAttempt = 0;
 let changeAvailabilityAttempt = 0;
 let staffAvailabilityAttempt = 0;
 let staffAppointmentsAttempt = 0;
+let failureAttempt = 0;
 let staffRevision = null;
 let staffRangeRows = [];
 let staffRangeSequence = 0;
@@ -201,6 +202,8 @@ function resetAccountViews() {
   changeAvailabilityAttempt += 1;
   staffAvailabilityAttempt += 1;
   staffAppointmentsAttempt += 1;
+  failureAttempt += 1;
+  ui["staff-failures"].replaceChildren();
   mutationAttempt += 1;
   management = null;
   changeSelected = null;
@@ -630,6 +633,8 @@ function addStaffRange(startTime = "", endTime = "") {
 function invalidateStaffSelection() {
   staffAvailabilityAttempt += 1;
   staffAppointmentsAttempt += 1;
+  failureAttempt += 1;
+  ui["staff-failures"].replaceChildren();
   staffRevision = null;
   staffRangeRows = [];
   ui["staff-ranges"].replaceChildren();
@@ -700,6 +705,28 @@ function saveStaffAvailability() {
     ifMatch: staffRevision.value, key: crypto.randomUUID(), body: { ranges },
     summary: `Replace ${barberNames.get(staffRevision.barberId) || staffRevision.barberId}'s availability on ${staffRevision.date}.`,
   });
+}
+
+async function loadFailures() {
+  const barberId = ui["staff-barber"].value;
+  if (!staff() || !user.managedBarberIds.includes(barberId)) return;
+  const attempt = ++failureAttempt;
+  const output = ui["staff-failures"];
+  output.textContent = "Loading confirmation failures...";
+  try {
+    const result = await request(`/barbers/${barberId}/notification-failures`, {headers: {Authorization: `Bearer ${token}`}});
+    if (attempt !== failureAttempt) return;
+    if (result.status === 401) { signOut("Your session expired."); return; }
+    if (!result.ok) { output.textContent = safeMessage(result); return; }
+    output.textContent = result.body.failures.length ? "Manual follow-up" : "No confirmation failures.";
+    for (const failure of result.body.failures) {
+      const line = document.createElement("span");
+      line.textContent = `${failure.appointmentId}: ${failure.outcome} after ${failure.attempts} attempt(s). Current appointment: ${failure.startTime} (${failure.appointmentStatus}). Contact ${failure.customerEmail}.`;
+      output.append(document.createElement("br"), line);
+    }
+  } catch {
+    if (attempt === failureAttempt) output.textContent = "Confirmation failures could not be loaded.";
+  }
 }
 
 async function loadStaffAppointments() {
@@ -802,6 +829,7 @@ ui["cancel-appointment-button"].addEventListener("click", () => changeAppointmen
 ui["close-management-button"].addEventListener("click", closeManagement);
 ui["change-retry-button"].addEventListener("click", () => submitChange());
 ui["staff-availability-form"].addEventListener("submit", loadStaffAvailability);
+ui["staff-failures-button"].addEventListener("click", loadFailures);
 ui["staff-appointments-button"].addEventListener("click", loadStaffAppointments);
 ui["staff-add-range-button"].addEventListener("click", () => addStaffRange());
 ui["staff-save-button"].addEventListener("click", saveStaffAvailability);
