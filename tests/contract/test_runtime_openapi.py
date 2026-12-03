@@ -123,6 +123,7 @@ def test_runtime_contract_publishes_only_implemented_operations(client, baseline
     runtime = response.json()
     validate(runtime)
     assert runtime["openapi"] == "3.1.0"
+    assert runtime["info"]["version"] == client.app.version == baseline["info"]["version"]
     assert set(runtime["paths"]) == IMPLEMENTED_PATHS
     assert runtime["paths"] == {path: baseline["paths"][path] for path in IMPLEMENTED_PATHS}
     for name in ("LivenessResponse", "ReadinessResponse", "Error"):
@@ -132,7 +133,7 @@ def test_runtime_contract_publishes_only_implemented_operations(client, baseline
 
 
 def test_native_health_response_models_match_the_authored_schemas(client, baseline):
-    native = get_openapi(title="BestApp API", version="0.1.0", routes=client.app.routes)
+    native = get_openapi(title="BestApp API", version=client.app.version, routes=client.app.routes)
 
     def without_titles(value):
         if isinstance(value, dict):
@@ -166,7 +167,7 @@ def schema_constraints(spec, value):
 
 
 def test_native_login_models_match_the_authored_contract(client, baseline):
-    native = get_openapi(title="BestApp API", version="0.1.0", routes=client.app.routes)
+    native = get_openapi(title="BestApp API", version=client.app.version, routes=client.app.routes)
     generated = native["paths"]["/auth/login"]["post"]
     authored = baseline["paths"]["/auth/login"]["post"]
     assert generated["operationId"] == authored["operationId"]
@@ -177,7 +178,7 @@ def test_native_login_models_match_the_authored_contract(client, baseline):
 
 
 def test_native_appointment_models_headers_and_security_match_authored_contract(client, baseline):
-    native = get_openapi(title="BestApp API", version="0.1.0", routes=client.app.routes)
+    native = get_openapi(title="BestApp API", version=client.app.version, routes=client.app.routes)
     assert schema_constraints(native, native["components"]["securitySchemes"]["bearerAuth"]) == schema_constraints(
         baseline, baseline["components"]["securitySchemes"]["bearerAuth"],
     )
@@ -247,7 +248,7 @@ def test_appointment_input_error_responses_conform(client, baseline, body, media
 
 @pytest.mark.parametrize("path", ["/barbers", "/availability"])
 def test_native_browsing_schemas_and_queries_match_the_authored_contract(client, baseline, path):
-    native = get_openapi(title="BestApp API", version="0.1.0", routes=client.app.routes)
+    native = get_openapi(title="BestApp API", version=client.app.version, routes=client.app.routes)
     generated = native["paths"][path]["get"]
     authored = baseline["paths"][path]["get"]
     assert generated["operationId"] == authored["operationId"]
@@ -353,7 +354,7 @@ MANAGEMENT_OPERATIONS = [
 
 @pytest.mark.parametrize("path,method", MANAGEMENT_OPERATIONS)
 def test_native_management_models_parameters_and_security_match_authored_contract(client, baseline, path, method):
-    native = get_openapi(title="BestApp API", version="0.1.0", routes=client.app.routes)
+    native = get_openapi(title="BestApp API", version=client.app.version, routes=client.app.routes)
     generated = native["paths"][path][method]
     authored = baseline["paths"][path][method]
     assert generated["operationId"] == authored["operationId"]
