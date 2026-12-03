@@ -403,13 +403,13 @@ On December 3, 2026, the explicit demonstration created appointment `apt_a73a882
 
 ## Compatible booking notes
 
-Contract 0.2.0 accepts optional `notes` on `POST /appointments`. Notes are saved with the appointment and retained through time changes and cancellation. The booking interface has a small optional notes field. Notes are input/storage data; existing appointment and staff response schemas continue to validate against the preserved contract.
+Contract 0.2.0 accepts optional `notes` on `POST /appointments`. Notes are saved with the appointment and retained through time changes and cancellation. The booking interface has a small optional notes field. Notes are saved from the booking request. Appointment and staff response schemas validate against the preserved contract.
 
 ```json
 {"slotId": "slot_example", "service": "haircut", "notes": "First visit"}
 ```
 
-Notes may contain up to 500 Unicode characters, including whitespace and newlines. Their exact content participates in the idempotency fingerprint. Omitted notes and an empty string have the original request identity. Null, non-string values, oversized text, NUL and unpaired surrogates produce `422 validation_error`. After an uncertain reply, retry the original notes with the original key. An empty field submits the original two-field request. The pending tab-scoped request includes notes when present, so reload and retry preserve their exact value; account transitions clear the visible input.
+Notes may contain up to 500 Unicode characters, including whitespace and newlines. Their exact content participates in the idempotency fingerprint. Omitted notes and an empty string have the original request identity. Null, non-string values, oversized text, NUL and unpaired surrogates produce `422 validation_error`. After an uncertain reply, retry the original notes with the original key. An empty field submits the original two-field request. The pending tab-scoped request includes notes when present, so reload and retry preserve their exact value. Account transitions clear the visible input.
 
 The [preserved 0.1.0 contract](api/compatibility/openapi-0.1.0.yaml) and [original client](scripts/legacy_booking_client.py) supply independent compatibility evidence. The client uses the earlier slot/service request and validates responses against the earlier strict schemas, including a list containing newer bookings with notes. Its [provenance](api/compatibility/README.md) identifies the original commit and normalized contract hash. Current application/contract version is 0.2.0.
 

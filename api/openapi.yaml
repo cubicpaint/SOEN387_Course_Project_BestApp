@@ -341,8 +341,8 @@ paths:
         with the appointment. Omitted notes and an empty string have the same
         request identity. Other notes retain exact content, including whitespace.
         Null, non-string values, NUL and unpaired Unicode surrogates are invalid.
-        Notes are booking input and storage data; appointment response fields
-        retain their earlier contract. Changed notes under the same key conflict.
+        Notes are saved with the appointment. Appointment response fields follow
+        the earlier contract. Changed notes under the same key conflict.
 
         Claim the complete interval atomically: one block for haircut or beard,
         two consecutive blocks for both. Concurrent requests cannot double-book
