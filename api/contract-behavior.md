@@ -161,3 +161,11 @@ An original booking replay after a later reschedule or cancellation still return
 A successful booking commits one confirmation intent with the appointment and its stored response. Booking and management retries replay their original outcomes. A genuine time change supersedes earlier queued confirmations and enqueues the new time. Cancellation suppresses unsent work. A previously submitted confirmation may still arrive.
 
 Assigned staff use `GET /barbers/{barberId}/notification-failures` to read terminal failures and uncertain outcomes, including historical attempts for changed appointments. The response contains current appointment details for manual follow-up and the original scheduled time. Provider acceptance, API credentials and full message bodies are private operational data.
+
+## Appointment reminders
+
+For a new successful booking, reminder eligibility is based on the same trusted decision time used for booking validation. A start at least 24 elapsed hours away creates a reminder due at start minus 24 hours. Exactly 24 hours creates an immediately due reminder. A shorter lead time creates only a confirmation.
+
+For an actual reschedule, apply the same rule to the new start and the rescheduling decision time. Suppress the earlier outstanding jobs within the change transaction and create distinct replacement jobs. Matching mutation retries and unchanged-time updates preserve their existing notification intent. Cancellation suppresses unsent reminder work. UTC elapsed time governs eligibility across local dates and DST.
+
+A worker recovering after downtime checks the current appointment and suppresses unsent reminders at or after appointment start. Potentially accepted attempts retain an uncertain status for staff. Retry scheduling preserves immutable payloads and provider keys and stops before appointment start. The assigned-staff failure response may include optional `notificationType`, either `confirmation` or `reminder`. Existing failure shapes without that field remain valid.
