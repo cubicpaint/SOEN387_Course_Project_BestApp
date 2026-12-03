@@ -26,14 +26,14 @@ def scenario(session_factory):
 
 def jobs(sessions):
     with sessions() as session:
-        return list(session.scalars(select(Confirmation).order_by(Confirmation.version)))
+        return list(session.scalars(select(Confirmation).where(Confirmation.kind == "confirmation").order_by(Confirmation.version)))
 
 
 def test_atomic_intent_failure_and_replay(scenario, session_factory, monkeypatch):
     service, _, _, _ = scenario
     original = notifications.enqueue
-    def fail(session, apt):
-        original(session, apt)
+    def fail(session, apt, decision_time):
+        original(session, apt, decision_time)
         session.flush()
         raise RuntimeError("injected failure")
     with monkeypatch.context() as patch:
