@@ -277,3 +277,21 @@ def test_in_flight_reminder_uncertainty_survives_cancellation(reminders, session
     assert saved.state == "uncertain" and saved.obsolete
     assert not worker.run_once(reminder.id)
     provider.send.assert_called_once()
+
+
+@pytest.mark.parametrize("result,seconds_left,expected", [
+    (SendResult("retry", retry_after=60), 60, "failed"),
+    (SendResult("ambiguous"), 20, "uncertain"),
+])
+def test_reminder_retry_stops_at_appointment_start(reminders, session_factory, result, seconds_left, expected):
+    service, worker, provider, clock = reminders
+    book(service)
+    reminder, = reminder_jobs(session_factory)
+    clock[0] = START - timedelta(seconds=seconds_left)
+    provider.send.return_value = result
+    assert worker.run_once(reminder.id)
+    saved, = reminder_jobs(session_factory)
+    assert saved.state == expected and saved.attempts == 1
+    clock[0] = START
+    assert not worker.run_once(reminder.id)
+    provider.send.assert_called_once()
