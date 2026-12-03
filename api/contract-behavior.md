@@ -172,7 +172,7 @@ A worker recovering after downtime checks the current appointment and suppresses
 
 ## Optional booking notes and compatibility
 
-The 0.2.0 booking request adds optional plain-text `notes` of up to 500 Unicode characters. Omitted notes and `""` share the original fingerprint encoding, preserving old database bindings. Other text is stored and fingerprinted exactly, including whitespace and Unicode composition. Null, non-string values, oversized text, NUL and unpaired surrogates are invalid. Input rejection leaves the key unbound. A valid request with changed notes under a completed key returns the existing idempotency conflict.
+The 0.2.0 booking request adds optional plain-text `notes` of up to 500 Unicode characters. Omitted notes and `""` share the original fingerprint encoding, preserving old database bindings. Other text is stored and fingerprinted exactly, including whitespace and Unicode composition. Null, non-string values, oversized text, NUL and unpaired surrogates are invalid. Input rejection preserves earlier bindings and permits correction of an unused key. A valid request with changed notes under a completed key returns the existing idempotency conflict.
 
 The appointment, notes, allocations, notification intents and outcome commit in the existing booking transaction. Rescheduling and cancellation retain the stored notes. Appointment response representations use the preserved earlier schemas, allowing the frozen client to validate old and newer bookings together. The browser freezes notes in the pending request and restores them on an uncertain retry.
 

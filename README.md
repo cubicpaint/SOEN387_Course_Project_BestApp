@@ -403,7 +403,7 @@ On December 3, 2026, the explicit demonstration created appointment `apt_a73a882
 
 ## Compatible booking notes
 
-Contract 0.2.0 accepts optional `notes` on `POST /appointments`. Notes are saved with the appointment and retained through time changes and cancellation. The booking interface has a small optional notes field. Notes are saved from the booking request. Appointment and staff response schemas validate against the preserved contract.
+Contract 0.2.0 accepts optional `notes` on `POST /appointments`. Notes are saved with the appointment and retained through time changes and cancellation. The booking interface has a small optional notes field. Appointment and staff response schemas validate against the preserved contract.
 
 ```json
 {"slotId": "slot_example", "service": "haircut", "notes": "First visit"}
@@ -429,6 +429,11 @@ During the initial development upgrade, `--upgrade --restart` first booked again
 Set `TEST_DATABASE_URL` as described in the test setup. Recreation commands interrupt other database connections and should run separately from integration tests. Verification creates unique temporary fixtures, removes its own fixtures and sends no email.
 
 ## Verification results
+
+Optional-notes verification on December 3, 2026 passed **all 843 tests in one full run** (1587.08 seconds), comprising 638 unit/contract and 205 real PostgreSQL cases. Coverage includes legacy fingerprints, strict original-client response validation, notes persistence and validation, concurrent retries, rollback, populated migration, and browser retry/privacy behavior. Dependency checking passed. The existing nonfailing Starlette warning remains.
+
+The live upgrade demonstration booked against 0.1.0, migrated to 0.2.0 and preserved the original response, fingerprint and outbox. Exact old/new replay and stored notes survived retained-volume recreation. Earlier HTTP workflows, all five contention demonstrations and controlled confirmation/reminder checks passed. Real Edge verified notes through lost-reply retry, time changes, cancellation and logout. Verification sent no email.
+
 
 Reminder verification on December 3, 2026 established **773 unique passing tests**, comprising 585 unit/contract and 188 real PostgreSQL cases. One full run passed 771 tests in 1424.30 seconds. Two appointment-start deadline cases added after collection passed separately with an already-counted rollback regression. Coverage includes UTC/DST boundaries, the approved rescheduling rule, immutable reminder retries, rollback, cancellation and rescheduling interleavings, stale work, provider uncertainty and staff privacy. The existing nonfailing Starlette warning remains. Dependency checking found no broken requirements.
 
