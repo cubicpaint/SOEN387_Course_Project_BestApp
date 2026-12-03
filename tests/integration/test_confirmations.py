@@ -2,7 +2,7 @@ from datetime import timedelta
 from unittest.mock import Mock
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.data import notifications
 from app.data.models import Confirmation
@@ -154,7 +154,7 @@ def test_crash_before_send_and_concurrent_claim(scenario, session_factory):
 def test_upgrade_populated_phase5_database_preserves_booking(postgres_engine, session_factory):
     from alembic import command
     from alembic.config import Config
-    from app.data.models import Appointment, SlotAllocation
+    from app.data.models import SlotAllocation
     from app.domain.types import ServiceChoice
     from app.data.idempotency import IdempotencyRepository, booking_fingerprint, BOOK_OPERATION
     from app.domain.appointments import BookingOutcome
@@ -165,10 +165,11 @@ def test_upgrade_populated_phase5_database_preserves_booking(postgres_engine, se
         command.downgrade(config, "0001_core")
     seed_booking_data(session_factory)
     with session_factory.begin() as session:
-        apt = Appointment(id="apt_existing", customer_id=ONE.id, barber_id="bar_alex", service="haircut",
-                          starts_at=START, ends_at=START + timedelta(minutes=30))
-        session.add(apt)
-        session.flush()
+        apt = session.execute(text("""INSERT INTO appointments
+            (id, customer_id, barber_id, service, starts_at, ends_at)
+            VALUES ('apt_existing', :customer, 'bar_alex', 'haircut', :start, :end)
+            RETURNING *"""),
+            {"customer": ONE.id, "start": START, "end": START + timedelta(minutes=30)}).one()
         session.add(SlotAllocation(slot_id="slot_alex_0", appointment_id=apt.id))
         from app.data.appointments import appointment_snapshot
         outcome = BookingOutcome(201, appointment_snapshot(apt, "slot_alex_0"))

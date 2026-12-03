@@ -9,7 +9,7 @@ from alembic.config import Config
 import pytest
 from sqlalchemy import select, text
 
-from app.data.models import Appointment, Confirmation, SlotAllocation
+from app.data.models import Confirmation, SlotAllocation
 from app.integrations.resend import SendResult
 from app.services.notifications import ConfirmationWorker
 from tests.integration.booking_helpers import ONE, START, seed_booking_data
@@ -28,9 +28,10 @@ def test_upgrade_preserves_attempted_payload_key_and_retry_schedule(postgres_eng
     job_id = str(uuid4())
     payload = '{"from":"old@example.test","text":"original payload"}'
     with session_factory.begin() as session:
-        session.add(Appointment(id="apt_existing", customer_id=ONE.id, barber_id="bar_alex", service="haircut",
-                                starts_at=START, ends_at=START + timedelta(minutes=30)))
-        session.flush()
+        session.execute(text("""INSERT INTO appointments
+            (id, customer_id, barber_id, service, starts_at, ends_at)
+            VALUES ('apt_existing', :customer, 'bar_alex', 'haircut', :start, :end)"""),
+            {"customer": ONE.id, "start": START, "end": START + timedelta(minutes=30)})
         session.add(SlotAllocation(slot_id="slot_alex_0", appointment_id="apt_existing"))
         session.execute(text("""INSERT INTO confirmation_outbox
             (id, appointment_id, version, starts_at, recipient, message, sender, correlation_id,
