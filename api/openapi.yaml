@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: BestApp API
-  version: 0.1.0
+  version: 0.2.0
   description: |
     Authored design baseline for one barbershop with multiple barbers.
     Login, barber listing, availability browsing, atomic booking, own upcoming
@@ -50,7 +50,7 @@ info:
     fail, any applicable documented business rejection may be returned.
 
     New bookings commit confirmation and eligible 24-hour reminder intents. Assigned staff may review terminal failures.
-    Registration, delivery tracking, and optional appointment notes
+    Registration and delivery tracking
     are not exposed here.
     Appointment status confirmed means the booking is stored, not that an
     email has been sent. Future scope is recorded separately in docs.
@@ -335,8 +335,14 @@ paths:
       description: |
         Customer role only. Derive customer identity from the verified caller,
         barber and start from slotId, and duration from service. Reject additional
-        request fields, including customerId, barberId, durationMinutes, role,
-        and notes. No caller-supplied slot version or duration is trusted.
+        request fields, including customerId, barberId, durationMinutes, and role. No caller-supplied slot version or duration is trusted.
+
+        Optional notes are plain text of at most 500 Unicode characters, saved
+        with the appointment. Omitted notes and an empty string have the same
+        request identity. Other notes retain exact content, including whitespace.
+        Null, non-string values, NUL and unpaired Unicode surrogates are invalid.
+        Notes are booking input and storage data; appointment response fields
+        retain their earlier contract. Changed notes under the same key conflict.
 
         Claim the complete interval atomically: one block for haircut or beard,
         two consecutive blocks for both. Concurrent requests cannot double-book
@@ -410,6 +416,11 @@ paths:
                 value:
                   slotId: slot_205
                   service: beard
+              withNotes:
+                value:
+                  slotId: slot_205
+                  service: haircut
+                  notes: First visit.
       responses:
         '201':
           description: Appointment created, or original creation outcome replayed
@@ -1605,6 +1616,12 @@ components:
           $ref: '#/components/schemas/SlotId'
         service:
           $ref: '#/components/schemas/ServiceChoice'
+        notes:
+          type: string
+          maxLength: 500
+          default: ''
+          pattern: '^[^\u0000\uD800-\uDFFF]*$'
+          description: Optional exact plain-text booking notes. Omitted and empty notes are equivalent.
       examples:
         - slotId: slot_205
           service: both

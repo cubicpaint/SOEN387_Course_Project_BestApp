@@ -203,10 +203,6 @@ def test_booking_key_and_response_correlation_are_documented(spec):
         pytest.param("durationMinutes", 1, id="Booking rejects a client-supplied duration in minutes."),
         pytest.param("duration", 1, id="Booking rejects a client-supplied duration field."),
         pytest.param("role", "staff", id="Booking rejects a client-supplied role."),
-        pytest.param(
-            "notes", "Reserved for a later compatible contract change",
-            id="Booking rejects the future notes field.",
-        ),
     ],
 )
 def test_booking_rejects_untrusted_or_future_fields(spec, field, value):
