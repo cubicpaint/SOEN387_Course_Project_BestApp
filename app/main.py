@@ -9,6 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 
 from app.config import AuthSettings, Settings, load_auth_settings, load_settings
+from app.domain.notes import InvalidNotes
 from app.data.database import create_engine_from_settings, create_session_factory
 from app.interface.appointments import router as appointments_router
 from app.interface.appointment_management import router as appointment_management_router
@@ -83,6 +84,7 @@ def create_app(settings: Settings | None = None, auth_settings: AuthSettings | N
         Forbidden: (403, "forbidden", "You are not permitted to perform this action."),
         BarberNotFound: (404, "barber_not_found", "The barber was not found."),
         ServiceUnavailable: (503, "service_unavailable", "The service is temporarily unavailable."),
+        InvalidNotes: (422, "validation_error", "The appointment notes are invalid."),
     }
 
     async def use_case_failure(request: Request, error: Exception):
