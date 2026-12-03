@@ -7,7 +7,7 @@
 
 BestApp is a barbershop appointment-booking project. Customers can log in, browse service-aware availability, book a haircut, beard service, or both, view their own upcoming appointments, change appointment times, and cancel. Assigned staff can view upcoming appointments and manage dated barber availability through the same small browser interface or the API.
 
-The runtime includes PostgreSQL, migrations, health checks, structured logs, demo provisioning, authenticated booking and management, atomic block allocation, and durable mutation retries. Email notifications, reminders, and optional appointment notes are not implemented.
+The runtime includes PostgreSQL, migrations, health checks, structured logs, demo provisioning, authenticated booking and management, atomic block allocation, and durable mutation retries. Booking confirmations use a PostgreSQL outbox and a separate Resend worker. Reminders and optional appointment notes remain future work.
 
 Rescheduling changes time only: the original barber and service remain fixed. Staff availability edits reject the entire change if it would remove an occupied block. The verification record below describes the completed checks.
 
@@ -32,7 +32,7 @@ Rescheduling changes time only: the original barber and service remain fixed. St
 | [scripts/demo_booking_concurrency.py](scripts/demo_booking_concurrency.py) | Demonstrate authenticated contention and simultaneous retries against the running API |
 | [app/static/](app/static/) | Packaged HTML, JavaScript, and CSS for the browser workflow |
 
-The authored specification and running service publish 14 operations across ten API paths at `/openapi.json` and `/docs`, covering login, public browsing, booking, customer appointment management, assigned-barber staff management, and health checks. The browser page at `/` and its fixed static assets are outside the OpenAPI operation list. Native FastAPI request/response models, bearer-security declarations, and HTTP responses are checked against the authored contract; publication alone does not prove runtime behavior.
+The authored specification and running service publish 15 operations across eleven API paths at `/openapi.json` and `/docs`, covering login, public browsing, booking, customer appointment management, assigned-barber staff management, and health checks. The browser page at `/` and its fixed static assets are outside the OpenAPI operation list. Native FastAPI request/response models, bearer-security declarations, and HTTP responses are checked against the authored contract; publication alone does not prove runtime behavior.
 
 ## Start with Docker Compose
 
@@ -87,7 +87,7 @@ docker compose run --rm migrate python -m alembic current
 | `JWT_TTL_SECONDS` | Token lifetime in seconds; default 1800, range 1–3600 |
 | `BESTAPP_DEMO_PASSWORD` | Optional password for new demo users; Compose reads it from `.env` or the process environment, local provisioning reads the process environment; otherwise prompted privately |
 
-Host Python settings read `.env`; process environment values take precedence. Compose constructs its own `DATABASE_URL` using the `db` hostname. Use matching credentials in both places. Missing/invalid required application configuration stops startup with a field-name diagnostic, without printing its value. JWT settings are validated only when the API is constructed; database migrations and demo provisioning do not require a signing secret. Email-provider configuration is not implemented.
+Host Python settings read `.env`; process environment values take precedence. Compose constructs its own `DATABASE_URL` using the `db` hostname. Use matching credentials in both places. Missing/invalid required application configuration stops startup with a field-name diagnostic, without printing its value. JWT settings are validated only when the API is constructed; database migrations and demo provisioning do not require a signing secret. The email worker alone reads the Resend credentials.
 
 Tokens use HS256 with an explicitly allowed algorithm and required signature, issuer, audience, subject, issued-at time, and expiration checks. The signing secret is never generated again at API startup: retain the same private configuration across restarts. Changing it invalidates existing tokens.
 
@@ -206,7 +206,7 @@ The first migration creates `users`, `barbers`, `staff_barbers`, `availability_b
 
 Booking uses the existing schema in one explicitly `READ COMMITTED` transaction. It first locks the customer's user row, serializing that customer's booking attempts across all barbers and keys. A fresh statement after acquiring that lock sees the preceding transaction's completed outcome and appointments. Each required block is claimed with a conditional update that checks its version, enabled state, and lack of allocation, then increments its version. Blocks are claimed in time order; another customer's stale claim fails instead of overwriting a winner. The unique allocation primary key remains a final database guard.
 
-The booking decision runs inside a savepoint. If either block claim, notice, or customer-overlap check fails, that savepoint rolls back every claim and version change before the outer transaction stores the business rejection. For success, the appointment, all allocations, and the completed idempotency response commit together. A transient or unexpected failure rolls back the unfinished transaction rather than recording a transient outcome; retrying the original key discovers any outcome that committed before its reply was lost. The trusted decision clock is sampled once after customer and block waits. Outbox data and optional notes remain reserved for later genuine migrations; only `0001_core` is currently required.
+The booking decision runs inside a savepoint. If either block claim, notice, or customer-overlap check fails, that savepoint rolls back every claim and version change before the outer transaction stores the business rejection. For success, the appointment, all allocations, and the completed idempotency response commit together. A transient or unexpected failure rolls back the unfinished transaction rather than recording a transient outcome; retrying the original key discovers any outcome that committed before its reply was lost. The trusted decision clock is sampled once after customer and block waits. The confirmation intent commits in this same transaction. Migration `0002_confirmations` adds its outbox without sending historical bookings.
 
 Appointment changes take the same customer lock, protect the owned appointment/version, and update the union of source/destination blocks in barber/start/ID order. Shared allocations stay attached to the appointment; only new/obsolete allocations are added/released. Cancellation uses the same protection and retains the cancelled row. Staff writes lock their caller and barber before editing blocks; the barber's `FOR NO KEY UPDATE` lock serializes schedule writers while allowing booking's foreign-key checks to proceed. Block version checks prevent an edit from disabling a concurrent booking. No network calls occur inside these transactions.
 
@@ -215,7 +215,7 @@ Appointment changes take the same customer lock, protect the owned appointment/v
 | Operation | Behavior |
 | --- | --- |
 | `GET /health/live` | `200 {"status":"alive"}`; no database or provider call |
-| `GET /health/ready` | `200 {"status":"ready"}` when PostgreSQL, revision `0001_core`, and required tables/columns are present; otherwise controlled `503` |
+| `GET /health/ready` | `200 {"status":"ready"}` when PostgreSQL, revision `0002_confirmations`, and required tables/columns are present; otherwise controlled `503` |
 
 Both operations are public and ignore authorization headers. Query parameters are rejected with `422 validation_error`. Responses carry a fresh UUID `X-Correlation-ID` and `Cache-Control: no-store`. Dependency failures use the contract's `service_unavailable` error with `retryable: true` and `Retry-After: 5`; unexpected failures return a safe `500 internal_error` without a traceback.
 
@@ -258,7 +258,7 @@ The test suite includes OpenAPI validation, so you can run the pytest command on
 - Availability example ordering, distinct slot IDs, and Toronto local dates across timezone transitions.
 - Idempotency-key format, response-header declarations, and placeholder credentials.
 
-Authored/native/runtime checks cover management/staff schemas, query/header constraints, bearer security, scoped errors, ETags, and all 14 operations' HTTP bodies and headers using the ASGI test client. These use controlled dependencies; separate unit, real PostgreSQL, and live acceptance checks provide authentication, booking, concurrency, rollback, and retry evidence.
+Authored/native/runtime checks cover management/staff schemas, query/header constraints, bearer security, scoped errors, ETags, and the original 14 operations' HTTP bodies and headers using the ASGI test client. These use controlled dependencies; separate unit, real PostgreSQL, and live acceptance checks provide authentication, booking, concurrency, rollback, and retry evidence.
 
 Example credentials are nonfunctional placeholders. Example dates illustrate request and response formats and are not live availability.
 
@@ -345,7 +345,7 @@ docker compose up -d --build api
 .\.venv\Scripts\python.exe -m scripts.verify_phase5_runtime
 ```
 
-It authenticates temporary customers and assigned staff, validates all 14 operations against OpenAPI, and verifies time-only rescheduling, a retained shared block, failed-move rollback, production cutoff rejection, cancellation history/release, staff scope, occupied-edit rejection, date closure/reopening, and byte-identical historical replays with the original ETags. Fixtures are several days ahead for successful changes, with separate short-notice records for the production cutoff. Only its temporary records are removed; demonstration data is retained.
+It authenticates temporary customers and assigned staff, validates the 14 Phase 5 operations against OpenAPI, and verifies time-only rescheduling, a retained shared block, failed-move rollback, production cutoff rejection, cancellation history/release, staff scope, occupied-edit rejection, date closure/reopening, and byte-identical historical replays with the original ETags. Fixtures are several days ahead for successful changes, with separate short-notice records for the production cutoff. Only its temporary records are removed; demonstration data is retained.
 
 For retained-volume persistence of an active reschedule, cancelled history, allocations, staff revisions, and every recorded binding:
 
@@ -358,6 +358,25 @@ The optional mode restarts and recreates the API/database containers. Run it sep
 Unit and PostgreSQL boundary tests inject an aware UTC clock through the service constructor or application test dependency. They check 24-hour and two-hour cutoffs at the boundary and one microsecond on either side. Real lock/event tests advance that injected time while a request waits for customer, appointment, or block protection. No test waits for real hours, and the deployed API exposes no clock-control operation.
 
 The full suite includes real PostgreSQL races for same-version reschedules, cancellation/rescheduling, simultaneous identical/conflicting retries, full-duration destination competition, customer overlap across barbers, released-slot booking, staff edits, and genuine lock timeouts. Fault injection verifies rollback after allocation changes, appointment writes, and outcome persistence. Additional tests cover DST, extreme timestamps, revoked staff assignments, rerun provisioning, and browser account/retry state.
+
+## Durable booking confirmations
+
+A successful booking queues one confirmation. An identical API retry replays the response. A real time change queues a replacement. Cancellation and rescheduling invalidate obsolete work in the same transaction. A change after dispatch can overlap an email already in flight.
+
+The worker commits its claim before making a five-second Resend request and records the result in a second transaction. It persists the exact JSON payload and uses the job UUID as the provider key. Expired one-minute leases are recoverable. Five attempts use delays of 30 seconds, two minutes, ten minutes, and one hour, honoring longer rate-limit waits. A conservative 23-hour deadline from the first attempt bounds retries within Resend's 24-hour key retention. An accepted response records the provider email ID. Inbox receipt requires separate evidence.
+
+In the staff panel, select an assigned barber and choose **View confirmation failures**. The API is `GET /barbers/{barberId}/notification-failures`. Staff see the current appointment status, customer contact, and failed or uncertain outcome. For an uncertain attempt, check provider records before contacting the customer. Confirmation failure preserves the appointment.
+
+### Local verification with a controlled provider
+
+With the API and database running, execute `python -m scripts.verify_phase6_runtime` from the activated development environment. This checks booking, correlation, a controlled permanent rejection and authorized follow-up through live HTTP. Keep the email worker stopped during ordinary fixture-based testing. Add `--restart` to verify the retry payload, first-attempt timestamp, next-attempt timestamp and booking replay survive API and database recreation on the existing volume. Run this variant separately from PostgreSQL tests because recreation interrupts other connections.
+
+### Live Resend demonstration
+
+1. Set `RESEND_API_KEY` and `RESEND_FROM` privately in the local Compose environment. Use a sending-access key and a verified sender domain, or use `onboarding@resend.dev` to send to the address registered to your Resend account. Set `BESTAPP_DEMO_EMAIL` to that controlled recipient.
+2. Start the API and run `docker compose run --rm provision` as described above. Log in as the dedicated email customer and book a future appointment. Record its appointment ID and HTTP correlation ID.
+3. For an explicit end-to-end demonstration, run `python -m scripts.demo_confirmation --send` from the activated host development environment. This provisions the controlled demo customer, logs in through HTTP, books tomorrow's first available demo haircut and processes only its confirmation. It prints appointment/job/correlation IDs followed by the persisted provider ID and state. It keeps the appointment and outbox row for inspection. After an interrupted run, use `--appointment APPOINTMENT_ID` to reuse that job. Check the existing job before making a new booking or attempting another real send. To send a separately booked job through the container, run `docker compose run --rm worker python -m app.worker --job JOB_UUID`.
+4. For normal continuous delivery, `docker compose --profile email up -d worker` processes **all** due confirmations. Default API startup leaves this worker off and queued jobs persist. API readiness depends on the migrated database and stays independent of the provider.
 
 ## Verification results
 
@@ -373,4 +392,4 @@ Foundation acceptance passed retained-data/revision restart/recreation checks an
 2. Choose a future Toronto date, barber, and **Haircut and beard**. Browse starts, read the change-cutoff warning, and confirm. Show the 60-minute appointment in the customer's upcoming list.
 3. Log out and log in as `customer.two@example.com`. Show that the first customer's appointment is absent. Use `/docs` or the acceptance script to demonstrate a protected operation rejecting missing/forged authorization or a valid staff account.
 4. Run `.\.venv\Scripts\python.exe -m scripts.demo_booking_concurrency` to show one winner under contention, full-duration allocation, identical replay, and conflicting key reuse. With `TEST_DATABASE_URL` configured, run the isolated `-k unsafe` command above to contrast the reproduced customer-overlap race with the protected API behavior.
-5. Run `.\.venv\Scripts\python.exe -m scripts.verify_phase5_runtime --restart` to demonstrate appointment changes, staff schedules, persisted appointments and recorded outcomes. Refresh the browser list afterward. Email notifications and reminders are not implemented.
+5. Run `.\.venv\Scripts\python.exe -m scripts.verify_phase5_runtime --restart` to demonstrate appointment changes, staff schedules, persisted appointments and recorded outcomes. Refresh the browser list afterward. Use the Durable booking confirmations section above to exercise the email integration.
