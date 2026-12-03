@@ -80,7 +80,7 @@ Invoke-RestMethod http://localhost:8000/health/ready
 
 Compose starts PostgreSQL, waits for it to become healthy, applies migrations, and starts the API. The `migrate` container exiting successfully is expected. The API runs as a non-root user with debug/reload disabled. Readiness returns `{"status":"ready"}` when the required database/schema is available.
 
-### 4. Provision accounts and availability
+### 4. Provision accounts and booking availability
 
 ```powershell
 docker compose run --rm provision
