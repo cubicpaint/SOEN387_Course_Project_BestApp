@@ -154,8 +154,8 @@ def same_replay(original: ManagementReply, replay: ManagementReply) -> None:
 def verify(*, restart: bool = False) -> None:
     with Phase5Probe() as probe:
         probe.check_publication()
-        require(sum(method in {"get", "post", "put", "delete"} for item in probe.document["paths"].values() for method in item) == 14,
-                "Phase 5 must publish the fourteen implemented operations.")
+        require(sum(method in {"get", "post", "put", "delete"} for item in probe.document["paths"].values() for method in item) == 15,
+                "Phase 5 must publish the fifteen implemented operations.")
         require(probe.barbers[0] in {row["id"] for row in probe.check("/barbers").body["barbers"]}, "Temporary barber is missing.")
         booked = probe.book(0, service="both", key="original-booking")
         appointment_id = booked.body["id"]
