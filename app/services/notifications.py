@@ -59,7 +59,7 @@ class ConfirmationWorker:
 
     @staticmethod
     def _log(job):
-        logger.info("confirmation", extra={"job_id": job.id, "correlation_id": job.correlation_id,
+        logger.info("notification", extra={"notification_type": job.kind,"job_id": job.id, "correlation_id": job.correlation_id,
                                           "attempt": job.attempts, "outcome": job.state})
 
     def run_once(self, job_id=None):
