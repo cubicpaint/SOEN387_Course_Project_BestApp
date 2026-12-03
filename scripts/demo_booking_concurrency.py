@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 import sys
 from threading import Barrier
 
-from scripts.phase4_probe import Phase4Probe, VerificationError, require
+from scripts.booking_probe import BookingProbe, VerificationError, require
 
 
 def together(*operations):
@@ -47,7 +47,7 @@ def check_state(probe, before, *, allocations: int, outcomes: int) -> None:
 
 
 def demonstrate() -> None:
-    with Phase4Probe() as probe:
+    with BookingProbe() as probe:
         probe.check_publication()
 
         before = probe.state()

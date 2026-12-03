@@ -64,7 +64,7 @@ def wait_ready() -> None:
 
 def verify() -> None:
     engine = create_engine_from_settings(load_settings())
-    probe_id = "bar_phase2_probe_" + uuid4().hex
+    probe_id = "bar_infrastructure_probe_" + uuid4().hex
     probe_created = False
     try:
         compose("up", "-d", "--build", "api")
@@ -86,14 +86,14 @@ def verify() -> None:
 
         with engine.begin() as connection:
             connection.execute(text("INSERT INTO barbers (id, display_name) VALUES (:id, :name)"),
-                               {"id": probe_id, "name": "Phase 2 persistence verification"})
+                               {"id": probe_id, "name": "Infrastructure persistence verification"})
         probe_created = True
 
         def check_persisted() -> None:
             engine.dispose()
             with engine.connect() as connection:
                 require(connection.scalar(text("SELECT display_name FROM barbers WHERE id = :id"), {"id": probe_id})
-                        == "Phase 2 persistence verification", "Persisted probe was lost.")
+                        == "Infrastructure persistence verification", "Persisted probe was lost.")
                 require(connection.scalar(text("SELECT version_num FROM alembic_version")) == "0002_confirmations",
                         "Migration revision was lost.")
 
@@ -133,5 +133,5 @@ if __name__ == "__main__":
         print(str(error), file=sys.stderr)
         raise SystemExit(1) from None
     except Exception:
-        print("Phase 2 runtime verification failed. Inspect Compose status and logs; no secret values were printed.", file=sys.stderr)
+        print("Infrastructure runtime verification failed. Inspect Compose status and logs; no secret values were printed.", file=sys.stderr)
         raise SystemExit(1) from None

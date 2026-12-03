@@ -1,4 +1,4 @@
-"""Check real Phase 4 HTTP workflows; --restart also verifies retained-volume persistence.
+"""Check real booking HTTP workflows; --restart also verifies retained-volume persistence.
 
 Run after building/starting the API, from the repository root with development
 dependencies and application DATABASE_URL/JWT settings. The default does not
@@ -10,8 +10,8 @@ import subprocess
 import sys
 from urllib.parse import urlencode
 
-from scripts.phase4_probe import Phase4Probe, ROOT, VerificationError, require
-from scripts.verify_phase2_runtime import wait_ready
+from scripts.booking_probe import BookingProbe, ROOT, VerificationError, require
+from scripts.verify_infrastructure import wait_ready
 
 
 def compose(*arguments: str) -> None:
@@ -24,7 +24,7 @@ def compose(*arguments: str) -> None:
 
 
 def verify(*, restart: bool = False) -> None:
-    with Phase4Probe() as probe:
+    with BookingProbe() as probe:
         probe.check_publication()
         require(probe.check("/appointments", account=0).body == {"appointments": []}, "A new customer has appointments.")
         for service in ("haircut", "beard", "both"):
@@ -111,7 +111,7 @@ def verify(*, restart: bool = False) -> None:
                 require(probe.outcome("first-booking") == first.body, "Restart lost the durable idempotency snapshot.")
                 probe.book(-1, key="notice", status=422, code="booking_notice_violation")
             print("PASS: appointments, complete allocations and immutable outcomes survive restart and container recreation with the retained volume", flush=True)
-        print("PASS: Phase 4 live verification complete; temporary fixtures will be removed", flush=True)
+        print("PASS: Booking live verification complete; temporary fixtures will be removed", flush=True)
 
 
 if __name__ == "__main__":
@@ -124,5 +124,5 @@ if __name__ == "__main__":
         print(str(error), file=sys.stderr)
         raise SystemExit(1) from None
     except Exception:
-        print("Phase 4 runtime verification failed. Inspect the API, database and configuration; no private values were printed.", file=sys.stderr)
+        print("Booking runtime verification failed. Inspect the API, database and configuration; no private values were printed.", file=sys.stderr)
         raise SystemExit(1) from None

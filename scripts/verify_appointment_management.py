@@ -1,4 +1,4 @@
-"""Verify Phase 5 against the running API with isolated temporary shop data.
+"""Verify appointment management against the running API with isolated temporary shop data.
 
 Run from the repository root with host development dependencies and matching
 DATABASE_URL/JWT settings. The default leaves containers running; --restart also
@@ -19,9 +19,9 @@ from jsonschema import Draft202012Validator, FormatChecker
 from sqlalchemy import delete, insert, select
 
 from app.data.models import Appointment, AvailabilityBlock, IdempotencyRecord, SlotAllocation, StaffBarber
-from scripts.phase4_probe import LiveReply, Phase4Probe, TORONTO, VerificationError, require, resolve
-from scripts.verify_phase2_runtime import wait_ready
-from scripts.verify_phase4_runtime import compose
+from scripts.booking_probe import LiveReply, BookingProbe, TORONTO, VerificationError, require, resolve
+from scripts.verify_infrastructure import wait_ready
+from scripts.verify_booking import compose
 
 
 @dataclass(frozen=True)
@@ -30,19 +30,19 @@ class ManagementReply(LiveReply):
     etag: str | None
 
 
-class Phase5Probe(Phase4Probe):
+class AppointmentManagementProbe(BookingProbe):
     """Reuse fixture lifecycle while handling templated paths and raw replays."""
 
     def __init__(self):
         super().__init__()
-        self.users = [value.replace("usr_p4_", "usr_p5_", 1) for value in self.users]
-        self.emails = [value.replace("phase4.", "phase5.", 1) for value in self.emails]
-        self.barbers = [value.replace("bar_p4_", "bar_p5_", 1) for value in self.barbers]
+        self.users = [value.replace("usr_booking_", "usr_management_", 1) for value in self.users]
+        self.emails = [value.replace("booking.", "management.", 1) for value in self.emails]
+        self.barbers = [value.replace("bar_booking_", "bar_management_", 1) for value in self.barbers]
         self.day = datetime.now(UTC).astimezone(TORONTO).date() + timedelta(days=3)
         self.start = datetime.combine(self.day, time(10), tzinfo=TORONTO).astimezone(UTC)
 
     def slot(self, barber: int = 0, index: int = 0) -> str:
-        return super().slot(barber, index).replace("slot_p4_", "slot_p5_", 1)
+        return super().slot(barber, index).replace("slot_booking_", "slot_management_", 1)
 
     def __enter__(self):
         try:
@@ -94,7 +94,7 @@ class Phase5Probe(Phase4Probe):
         finally:
             connection.close()
         expected = (status,) if isinstance(status, int) else status
-        require(actual_status in expected, "A Phase 5 HTTP operation returned an unexpected status.")
+        require(actual_status in expected, "An appointment management HTTP operation returned an unexpected status.")
         result = json.loads(raw)
         candidates = [template for template in self.document["paths"] if re.fullmatch(
             "/".join("[^/]+" if segment.startswith("{") else re.escape(segment) for segment in template.split("/")), path,
@@ -105,10 +105,10 @@ class Phase5Probe(Phase4Probe):
             {"allOf": [declaration["content"]["application/json"]["schema"]], "components": self.document["components"]},
             format_checker=FormatChecker(),
         ).validate(result)
-        require(response_headers.get_content_type() == "application/json", "Unexpected Phase 5 response media type.")
+        require(response_headers.get_content_type() == "application/json", "Unexpected appointment management response media type.")
         for name, reference in declaration["headers"].items():
             values = response_headers.get_all(name, [])
-            require(len(values) == 1, "A Phase 5 response header is missing or repeated.")
+            require(len(values) == 1, "An appointment management response header is missing or repeated.")
             schema = resolve(self.document, reference)["schema"]
             value = int(values[0]) if schema.get("type") == "integer" else values[0]
             Draft202012Validator(
@@ -116,10 +116,10 @@ class Phase5Probe(Phase4Probe):
             ).validate(value)
         correlation = response_headers["X-Correlation-ID"]
         with self._correlation_lock:
-            require(correlation not in self._correlations, "A Phase 5 correlation identifier was reused.")
+            require(correlation not in self._correlations, "An appointment management correlation identifier was reused.")
             self._correlations.add(correlation)
         if code is not None:
-            require(result["error"]["code"] == code, "A Phase 5 operation returned an unexpected error code.")
+            require(result["error"]["code"] == code, "An appointment management operation returned an unexpected error code.")
         return ManagementReply(actual_status, result, correlation, raw, response_headers.get("ETag"))
 
     def allocation_ids(self, appointment_id: str) -> set[str]:
@@ -152,10 +152,10 @@ def same_replay(original: ManagementReply, replay: ManagementReply) -> None:
 
 
 def verify(*, restart: bool = False) -> None:
-    with Phase5Probe() as probe:
+    with AppointmentManagementProbe() as probe:
         probe.check_publication()
         require(sum(method in {"get", "post", "put", "delete"} for item in probe.document["paths"].values() for method in item) == 15,
-                "Phase 5 must publish the fifteen implemented operations.")
+                "Appointment management must publish the fifteen implemented operations.")
         require(probe.barbers[0] in {row["id"] for row in probe.check("/barbers").body["barbers"]}, "Temporary barber is missing.")
         booked = probe.book(0, service="both", key="original-booking")
         appointment_id = booked.body["id"]
@@ -286,7 +286,7 @@ def verify(*, restart: bool = False) -> None:
                 same_replay(active_move, probe.check(active_path, account=0))
                 same_replay(expected_date, probe.check(staff_path + "/availability", account=2, query=query))
             print("PASS: active reschedules, cancelled history, allocations, staff revisions and exact immutable outcomes survive retained-volume restart/recreation", flush=True)
-        print("PASS: Phase 5 live verification complete; only temporary fixtures will be removed", flush=True)
+        print("PASS: Appointment management live verification complete; only temporary fixtures will be removed", flush=True)
 
 
 if __name__ == "__main__":
@@ -299,5 +299,5 @@ if __name__ == "__main__":
         print(str(error), file=sys.stderr)
         raise SystemExit(1) from None
     except Exception:
-        print("Phase 5 runtime verification failed. Inspect API/database configuration; no private values were printed.", file=sys.stderr)
+        print("Appointment management runtime verification failed. Inspect API/database configuration; no private values were printed.", file=sys.stderr)
         raise SystemExit(1) from None

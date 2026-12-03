@@ -1,4 +1,4 @@
-"""Check the running Phase 3 API using temporary, uniquely named fixtures.
+"""Check the running authentication and browsing API using temporary, uniquely named fixtures.
 
 Run from the repository root with development dependencies and a running API.
 Uses the configured application database, preserves demonstration data, and
@@ -70,11 +70,11 @@ def verify() -> None:
     tokens = TokenService(load_auth_settings())
     engine = create_engine_from_settings(load_settings())
     identity = uuid4().hex
-    customer_id = "usr_phase3_" + identity
-    barber_id = "bar_phase3_" + identity
-    appointment_id = "apt_phase3_" + identity
-    slot_ids = [f"slot_phase3_{identity}_{index}" for index in range(4)]
-    email = f"phase3.{identity}@example.com"
+    customer_id = "usr_browsing_" + identity
+    barber_id = "bar_browsing_" + identity
+    appointment_id = "apt_browsing_" + identity
+    slot_ids = [f"slot_browsing_{identity}_{index}" for index in range(4)]
+    email = f"browsing.{identity}@example.com"
     password = token_urlsafe(24)
     day = datetime.now(UTC).astimezone(TORONTO).date() + timedelta(days=1)
     first_start = datetime.combine(day, time(10), tzinfo=TORONTO).astimezone(UTC)
@@ -129,7 +129,7 @@ def verify() -> None:
         fixtures_created = True
         with engine.begin() as connection:
             connection.execute(insert(User).values(id=customer_id, email=email, role="customer", password_hash=PasswordHash.recommended().hash(password)))
-            connection.execute(insert(Barber).values(id=barber_id, display_name="Phase 3 runtime verification"))
+            connection.execute(insert(Barber).values(id=barber_id, display_name="Authentication and browsing runtime verification"))
             connection.execute(insert(AvailabilityBlock), [
                 {"id": slot_id, "barber_id": barber_id, "starts_at": start, "ends_at": start + timedelta(minutes=30), "enabled": True}
                 for slot_id, start in zip(slot_ids, starts)
@@ -146,7 +146,7 @@ def verify() -> None:
         print("PASS: live login, generic credential failures, signed token and caller", flush=True)
 
         barbers = check("/barbers", headers=public_headers)["barbers"]
-        require({"id": barber_id, "displayName": "Phase 3 runtime verification"} in barbers, "Barber listing omitted the temporary fixture.")
+        require({"id": barber_id, "displayName": "Authentication and browsing runtime verification"} in barbers, "Barber listing omitted the temporary fixture.")
         for service in ("haircut", "beard", "both"):
             result = availability(service)
             duration = 60 if service == "both" else 30
@@ -196,5 +196,5 @@ if __name__ == "__main__":
         print(str(error), file=sys.stderr)
         raise SystemExit(1) from None
     except Exception:
-        print("Phase 3 runtime verification failed. Check the API, database and configuration; no private values were printed.", file=sys.stderr)
+        print("Authentication and browsing runtime verification failed. Check the API, database and configuration; no private values were printed.", file=sys.stderr)
         raise SystemExit(1) from None

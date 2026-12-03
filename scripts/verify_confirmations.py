@@ -9,9 +9,9 @@ from app.data.database import create_session_factory
 from app.data.models import Confirmation
 from app.integrations.resend import SendResult
 from app.services.notifications import ConfirmationWorker
-from scripts.verify_phase4_runtime import compose
-from scripts.verify_phase2_runtime import wait_ready
-from scripts.verify_phase5_runtime import Phase5Probe, require
+from scripts.verify_booking import compose
+from scripts.verify_infrastructure import wait_ready
+from scripts.verify_appointment_management import AppointmentManagementProbe, require
 
 
 class RejectingProvider:
@@ -23,7 +23,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--restart", action="store_true", help="Recreate the API and database on their retained volume.")
     args = parser.parse_args()
-    with Phase5Probe() as probe:
+    with AppointmentManagementProbe() as probe:
         probe.check_publication()
         booked = probe.book(0, key="confirmation-demo")
         sessions = create_session_factory(probe.engine)

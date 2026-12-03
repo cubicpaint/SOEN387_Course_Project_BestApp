@@ -1,4 +1,4 @@
-"""Private temporary fixtures and live contract checks shared by Phase 4 scripts."""
+"""Private temporary fixtures and live contract checks shared by booking scripts."""
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
@@ -16,7 +16,7 @@ from app.config import load_auth_settings, load_settings
 from app.data.database import create_engine_from_settings
 from app.data.models import Appointment, AvailabilityBlock, Barber, IdempotencyRecord, SlotAllocation, User
 from app.services.tokens import TokenService
-from scripts.verify_phase3_runtime import ROOT, TORONTO, VerificationError, http_response, require, resolve
+from scripts.verify_authentication_and_browsing import ROOT, TORONTO, VerificationError, http_response, require, resolve
 
 
 @dataclass(frozen=True)
@@ -26,7 +26,7 @@ class LiveReply:
     correlation_id: str
 
 
-class Phase4Probe:
+class BookingProbe:
     """Create only uniquely named fixtures; remove only those fixtures on exit."""
 
     def __init__(self):
@@ -35,9 +35,9 @@ class Phase4Probe:
         self.token_service = TokenService(load_auth_settings())
         self.identity = uuid4().hex
         self.password = token_urlsafe(24)
-        self.users = [f"usr_p4_{self.identity}_{index}" for index in range(3)]
-        self.emails = [f"phase4.{self.identity}.{index}@example.com" for index in range(3)]
-        self.barbers = [f"bar_p4_{self.identity}_{index}" for index in range(2)]
+        self.users = [f"usr_booking_{self.identity}_{index}" for index in range(3)]
+        self.emails = [f"booking.{self.identity}.{index}@example.com" for index in range(3)]
+        self.barbers = [f"bar_booking_{self.identity}_{index}" for index in range(2)]
         self.day = datetime.now(UTC).astimezone(TORONTO).date() + timedelta(days=1)
         self.start = datetime.combine(self.day, time(10), tzinfo=TORONTO).astimezone(UTC)
         self.tokens = {}
@@ -47,7 +47,7 @@ class Phase4Probe:
 
     def slot(self, barber: int = 0, index: int = 0) -> str:
         suffix = "notice" if index == -1 else str(index)
-        return f"slot_p4_{self.identity}_{barber}_{suffix}"
+        return f"slot_booking_{self.identity}_{barber}_{suffix}"
 
     def __enter__(self):
         try:
@@ -62,7 +62,7 @@ class Phase4Probe:
                     for index, (user, email) in enumerate(zip(self.users, self.emails))
                 ])
                 connection.execute(insert(Barber), [
-                    {"id": barber, "display_name": f"Phase 4 temporary barber {index + 1}"}
+                    {"id": barber, "display_name": f"Booking temporary barber {index + 1}"}
                     for index, barber in enumerate(self.barbers)
                 ])
                 blocks = []
