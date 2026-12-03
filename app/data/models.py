@@ -136,10 +136,12 @@ class IdempotencyRecord(Base):
 class Confirmation(Base):
     __tablename__ = "confirmation_outbox"
     __table_args__ = (
-        UniqueConstraint("appointment_id", "version"),
+        UniqueConstraint("appointment_id", "version", "kind", name="uq_confirmation_outbox_event"),
+        CheckConstraint("kind IN ('confirmation', 'reminder')", name="kind"),
         Index("ix_confirmation_due", "state", "due_at"),
     )
 
+    kind: Mapped[str] = mapped_column(String(16), default="confirmation", server_default="confirmation")
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     appointment_id: Mapped[str] = mapped_column(ForeignKey("appointments.id", ondelete="CASCADE"))
     version: Mapped[int] = mapped_column(Integer)
