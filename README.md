@@ -31,6 +31,9 @@ Rescheduling changes time only: the original barber and service remain fixed. St
 | [Appointment and staff verification](scripts/verify_appointment_management.py) | Verify time changes, cancellation, staff schedules, original outcome replay, and live conformance |
 | [Contract evolution verification](scripts/verify_contract_evolution.py) | Exercise the preserved 0.1.0 client, optional notes, migration and exact replay; optional upgrade/recreation checks |
 | [Reminder verification](scripts/verify_reminders.py) | Verify controlled-clock reminder timing, retries, change suppression and staff follow-up; optional recreation check |
+| [Operational verification](scripts/verify_operations.py) | Verify fresh tracked-source setup, correlated API/worker logs, durable data and database outage/recovery in an isolated Compose project |
+| [Notification UI verification](scripts/verify_notification_ui.py) | Verify actual Edge staff follow-up and account privacy using controlled failures, without email |
+| [Requirement audit](VERIFICATION.md) | Assignment-to-evidence review and reproducible verification checks |
 | [scripts/demo_booking_concurrency.py](scripts/demo_booking_concurrency.py) | Demonstrate authenticated contention and simultaneous retries against the running API |
 | [app/static/](app/static/) | Packaged HTML, JavaScript, and CSS for the browser workflow |
 
@@ -429,6 +432,15 @@ During the initial development upgrade, `--upgrade --restart` first booked again
 Set `TEST_DATABASE_URL` as described in the test setup. Recreation commands interrupt other database connections and should run separately from integration tests. Verification creates unique temporary fixtures, removes its own fixtures and sends no email.
 
 ## Verification results
+
+The [requirement audit](VERIFICATION.md) maps assignment requirements to implemented evidence and identifies submission/defense items that remain unverified. The additional isolated setup and Windows/Edge notification checks can be repeated with:
+
+```powershell
+.\.venv\Scripts\python.exe -B -m scripts.verify_operations
+.\.venv\Scripts\python.exe -B -m scripts.verify_notification_ui
+```
+
+The operations check uses committed `HEAD`, a new Compose project/volume and free localhost ports 18000/15432; it removes only that project and volume afterward. The UI check requires Edge, Windows PowerShell, the normal API at port 8000, and matching host database/JWT settings. Both use controlled providers and send no email. Keep continuous email workers stopped during fixture-based checks. See the audit for detailed prerequisites and actual results.
 
 Optional-notes verification on December 3, 2026 passed **all 843 tests in one full run** (1587.08 seconds), comprising 638 unit/contract and 205 real PostgreSQL cases. Coverage includes legacy fingerprints, strict original-client response validation, notes persistence and validation, concurrent retries, rollback, populated migration, and browser retry/privacy behavior. Dependency checking passed. The existing nonfailing Starlette warning remains.
 
