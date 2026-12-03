@@ -196,3 +196,7 @@ def test_failure_while_storing_outcome_rolls_back_appointment_and_allocations(bo
     state = stored_state(session_factory)
     assert state["appointments"] == state["allocations"] == state["outcomes"] == 0
     assert set(state["versions"].values()) == {1}
+    from app.data.models import Confirmation
+    from sqlalchemy import select
+    with session_factory() as session:
+        assert session.scalar(select(Confirmation.id)) is None

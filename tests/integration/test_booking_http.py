@@ -87,3 +87,33 @@ def test_actual_customer_routes_enforce_identity_and_staff_permissions(client, s
         assert response.headers["WWW-Authenticate"] == "Bearer"
     state = stored_state(session_factory)
     assert state["appointments"] == state["outcomes"] == 1
+
+
+def test_slow_confirmation_leaves_http_booking_available(client, session_factory, postgres_engine):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from app.integrations.resend import SendResult
+    from app.services.notifications import ConfirmationWorker
+
+    started, release = Event(), Event()
+
+    class SlowProvider:
+        def send(self, key, payload):
+            started.set()
+            assert release.wait(15)
+            return SendResult("accepted", "receipt")
+
+    first = client.post("/appointments", headers=headers(), json={"slotId": "slot_alex_0", "service": "haircut"})
+    assert first.status_code == 201
+    worker = ConfirmationWorker(session_factory, SlowProvider(), "shop@example.test")
+    with ThreadPoolExecutor(1) as pool:
+        running = pool.submit(worker.run_once)
+        try:
+            assert started.wait(10)
+            assert postgres_engine.pool.checkedout() == 0
+            second = client.post("/appointments", headers=headers(TWO),
+                                 json={"slotId": "slot_sam_0", "service": "both"})
+            assert second.status_code == 201 and not running.done()
+        finally:
+            release.set()
+        assert running.result(timeout=5)

@@ -7,7 +7,11 @@ import pytest
 from sqlalchemy import delete, text
 
 from app.config import AuthSettings, Settings
-from app.data.models import StaffBarber
+from app.data.models import Confirmation, StaffBarber
+from sqlalchemy import select
+from app.integrations.resend import SendResult
+from app.services.notifications import ConfirmationWorker
+from unittest.mock import Mock
 from app.main import create_app
 from app.services.appointments import AppointmentService
 from tests.integration.booking_helpers import ONE, STAFF, book, stored_state
@@ -117,3 +121,31 @@ def test_staff_http_upcoming_view_has_authorized_customer_contact(staff_client, 
     assert result.json()["appointments"][0]["customerEmail"] == "usr_one@example.test"
     assert staff_client.get("/barbers/bar_sam/appointments", headers=auth).status_code == 403
     assert staff_client.get("/barbers/bar_sam/availability?date=2030-01-15", headers=auth).status_code == 403
+
+
+def test_confirmation_failure_visibility_and_revocation(staff_client, session_factory):
+    client = staff_client
+    path = "/barbers/bar_alex/notification-failures"
+    token = {"Authorization": authorization(client)}
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers={"Authorization": authorization(client, ONE.id)}).status_code == 403
+    assert client.get(path.replace("bar_alex", "bar_sam"), headers=token).status_code == 403
+    assert client.get(path, headers=token).json() == {"failures": []}
+    client.app.state.appointments = AppointmentService(session_factory, clock=lambda: NOW)
+    response = client.post("/appointments", headers={"Authorization": authorization(client, ONE.id),
+                           "Idempotency-Key": "test-mail"}, json={"slotId": "slot_alex_0", "service": "haircut"})
+    assert response.status_code == 201
+    provider = Mock()
+    provider.send.return_value = SendResult("failed")
+    assert ConfirmationWorker(session_factory, provider, "test@example.test").run_once()
+    with session_factory.begin() as session:
+        assert session.scalar(select(Confirmation.correlation_id)) == response.headers["X-Correlation-ID"]
+    result = client.get(path, headers=token)
+    assert result.status_code == 200 and result.headers["Cache-Control"] == "no-store"
+    failure, = result.json()["failures"]
+    assert failure["appointmentId"] == response.json()["id"]
+    assert failure["appointmentStatus"] == "confirmed" and failure["outcome"] == "failed"
+    assert failure["attempts"] == 1 and failure["customerEmail"] == "usr_one@example.test"
+    with session_factory.begin() as session:
+        session.execute(delete(StaffBarber).where(StaffBarber.staff_id == STAFF.id))
+    assert client.get(path, headers=token).status_code == 403
