@@ -378,6 +378,10 @@ With the API and database running, execute `python -m scripts.verify_phase6_runt
 3. For an explicit end-to-end demonstration, run `python -m scripts.demo_confirmation --send` from the activated host development environment. This provisions the controlled demo customer, logs in through HTTP, books tomorrow's first available demo haircut and processes only its confirmation. It prints appointment/job/correlation IDs followed by the persisted provider ID and state. It keeps the appointment and outbox row for inspection. After an interrupted run, use `--appointment APPOINTMENT_ID` to reuse that job. Check the existing job before making a new booking or attempting another real send. To send a separately booked job through the container, run `docker compose run --rm worker python -m app.worker --job JOB_UUID`.
 4. For normal continuous delivery, `docker compose --profile email up -d worker` processes **all** due confirmations. Default API startup leaves this worker off and queued jobs persist. API readiness depends on the migrated database and stays independent of the provider.
 
+### Actual Resend evidence
+
+On December 3, 2026, the explicit demonstration created appointment `apt_a73a882dcbe34a7f90bfd33065242182` through the running API. Its confirmation `3a274128-9359-4442-b25e-d359ca21436d` was accepted on the first attempt with provider ID `01a23d13-fb68-729b-bcfd-6366bc00a5ce`. The user confirmed receipt in the configured mailbox. The booking and accepted outbox row are retained for inspection. This evidence is separate from the controlled provider failure tests.
+
 ## Verification results
 
 Verification on November 16, 2026 covered **712 unique passing tests: 562 unit/contract checks and 150 real PostgreSQL cases**. The full regression run passed 711 tests in 1146.90 seconds before one later frontend privacy regression was collected. The final unit/contract run passed all 562, including that new case, in 38.90 seconds; collection confirms 712. OpenAPI validation and `pip check` passed. The existing nonfailing Starlette TestClient warning remains.
