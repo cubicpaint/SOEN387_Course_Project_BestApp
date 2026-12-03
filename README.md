@@ -384,6 +384,12 @@ On December 3, 2026, the explicit demonstration created appointment `apt_a73a882
 
 ## Verification results
 
+Phase 6 verification on December 3, 2026 passed **738 tests in one full run** (1259.13 seconds), comprising 575 unit/contract checks and 163 real PostgreSQL cases. Coverage includes atomic intent rollback, populated-schema migration, unchanged booking replays, exact provider payload/key reuse, retry deadlines, obsolete-job suppression, a worker process exiting after simulated acceptance, stale-claim recovery, staff authorization and account privacy. A blocked provider test verifies another HTTP booking can finish while the worker holds no database connection. One existing Starlette deprecation warning remains nonfailing. Dependency checking found no broken requirements.
+
+The new live acceptance script passed assigned staff follow-up after a controlled rejection and retained-volume API/database recreation with the exact durable retry state and booking replay. Earlier authentication, booking and appointment/staff acceptance, five contention scenarios and the existing headless Edge workflow also passed. Separate actual Resend submission and user-confirmed mailbox receipt are recorded above.
+
+### Earlier verification evidence
+
 Verification on November 16, 2026 covered **712 unique passing tests: 562 unit/contract checks and 150 real PostgreSQL cases**. The full regression run passed 711 tests in 1146.90 seconds before one later frontend privacy regression was collected. The final unit/contract run passed all 562, including that new case, in 38.90 seconds; collection confirms 712. OpenAPI validation and `pip check` passed. The existing nonfailing Starlette TestClient warning remains.
 
 The rebuilt container passed login/browsing, booking, and appointment/staff management acceptance, plus all five authenticated booking contention scenarios. Real headless Edge exercised visible booking, the shared-block move, cancellation, staff views, whole-edit occupied rejection, date closure/reopening, account privacy, and retries after deliberately discarding committed replies. Database checks confirmed one cancelled appointment at version 3, unchanged barber/service, the moved start, no allocations, six durable outcomes and preserved slot identities. These are actual browser checks in addition to the optional Node state tests; their local helper stays ignored under `build/`.
