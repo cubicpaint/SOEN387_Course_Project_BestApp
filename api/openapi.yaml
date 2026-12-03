@@ -54,7 +54,7 @@ info:
     are not exposed here.
     Appointment status confirmed means the booking is stored, not that an
     email has been sent. Future scope is recorded separately in docs.
-x-status: phase-6-confirmations
+x-status: notifications-implemented
 servers:
   - url: http://localhost:8000
     description: Local service address; runtime publishes only implemented operations
