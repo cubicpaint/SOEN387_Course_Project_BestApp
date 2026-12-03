@@ -402,6 +402,11 @@ On December 3, 2026, the explicit demonstration created appointment `apt_a73a882
 
 ## Verification results
 
+Reminder verification on December 3, 2026 established **773 unique passing tests**, comprising 585 unit/contract and 188 real PostgreSQL cases. One full run passed 771 tests in 1424.30 seconds. Two appointment-start deadline cases added after collection passed separately with an already-counted rollback regression. Coverage includes UTC/DST boundaries, the approved rescheduling rule, immutable reminder retries, rollback, cancellation and rescheduling interleavings, stale work, provider uncertainty and staff privacy. The existing nonfailing Starlette warning remains. Dependency checking found no broken requirements.
+
+The final image passed the earlier authentication, browsing, booking, appointment-management and confirmation acceptance checks, all five booking contention demonstrations, the controlled reminder demonstration and the existing headless Edge workflow. The reminder recreation command preserved its exact payload, first-attempt time, next attempt and count on the retained volume. Reminder verification uses a controlled provider; the separate actual Resend confirmation evidence above remains the live email evidence.
+
+
 Phase 6 verification on December 3, 2026 passed **738 tests in one full run** (1259.13 seconds), comprising 575 unit/contract checks and 163 real PostgreSQL cases. Coverage includes atomic intent rollback, populated-schema migration, unchanged booking replays, exact provider payload/key reuse, retry deadlines, obsolete-job suppression, a worker process exiting after simulated acceptance, stale-claim recovery, staff authorization and account privacy. A blocked provider test verifies another HTTP booking can finish while the worker holds no database connection. One existing Starlette deprecation warning remains nonfailing. Dependency checking found no broken requirements.
 
 The new live acceptance script passed assigned staff follow-up after a controlled rejection and retained-volume API/database recreation with the exact durable retry state and booking replay. Earlier authentication, booking and appointment/staff acceptance, five contention scenarios and the existing headless Edge workflow also passed. Separate actual Resend submission and user-confirmed mailbox receipt are recorded above.
