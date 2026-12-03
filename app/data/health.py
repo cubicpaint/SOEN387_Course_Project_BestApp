@@ -5,7 +5,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.data.models import Base
 
-REQUIRED_REVISION = "0002_confirmations"
+REQUIRED_REVISION = "0003_notification_kinds"
 
 
 def check_database_ready(engine: Engine) -> bool:

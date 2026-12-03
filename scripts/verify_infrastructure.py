@@ -94,7 +94,7 @@ def verify() -> None:
             with engine.connect() as connection:
                 require(connection.scalar(text("SELECT display_name FROM barbers WHERE id = :id"), {"id": probe_id})
                         == "Infrastructure persistence verification", "Persisted probe was lost.")
-                require(connection.scalar(text("SELECT version_num FROM alembic_version")) == "0002_confirmations",
+                require(connection.scalar(text("SELECT version_num FROM alembic_version")) == "0003_notification_kinds",
                         "Migration revision was lost.")
 
         compose("restart", "db", "api")
