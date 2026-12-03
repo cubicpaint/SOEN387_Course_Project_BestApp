@@ -37,3 +37,20 @@ def test_management_fingerprint_binds_target_version_method_and_normalized_conte
         request_fingerprint("PUT", "apt_one", {"slotId": "slot_two", "date": "2030-01-15"}, '"1"'),
         request_fingerprint("PUT", "apt_one", {"slotId": "slot_one", "date": "2030-01-15"}, '"2"'),
     ))
+
+
+def test_absent_and_empty_notes_keep_the_original_fingerprint():
+    from hashlib import sha256
+
+    original = sha256(b'{"operation":"POST /appointments","request":{"service":"haircut","slotId":"slot_test"}}').hexdigest()
+    assert booking_fingerprint("slot_test", ServiceChoice.HAIRCUT) == original
+    assert booking_fingerprint("slot_test", ServiceChoice.HAIRCUT, notes="") == original
+
+
+def test_notes_preserve_whitespace_and_unicode_in_request_identity():
+    original = booking_fingerprint("slot_test", ServiceChoice.HAIRCUT, notes="First visit")
+    assert original == booking_fingerprint("slot_test", ServiceChoice.HAIRCUT, notes="First visit")
+    for notes in ("", "First visit ", "first visit", "First\nvisit", "\u00e9", "e\u0301"):
+        assert booking_fingerprint("slot_test", ServiceChoice.HAIRCUT, notes=notes) != original
+    assert booking_fingerprint("slot_test", ServiceChoice.HAIRCUT, notes="\u00e9") != booking_fingerprint(
+        "slot_test", ServiceChoice.HAIRCUT, notes="e\u0301")
