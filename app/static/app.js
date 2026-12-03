@@ -4,7 +4,7 @@ const element = (id) => document.getElementById(id);
 const ui = Object.fromEntries([
   "login-form", "login-button", "email", "password", "signed-in", "identity", "logout-button", "account-status",
   "availability-form", "browse-fields", "barber", "service", "date", "availability-button", "availability-status",
-  "slot-options", "slots", "selection", "book-button", "retry-button", "booking-status",
+  "slot-options", "slots", "selection", "book-button", "retry-button", "booking-status", "booking-notes",
   "appointments-button", "appointments-status", "appointments",
   "management-section", "management-summary", "change-availability-form", "change-date", "change-availability-button",
   "change-availability-status", "change-slot-options", "change-slots", "change-confirm", "reschedule-button",
@@ -90,6 +90,10 @@ function staff() { return Boolean(token && user && user.role === "staff"); }
 
 function hasPendingIntent() { return Boolean(pendingForUser() || pendingChangeForUser()); }
 
+function validBookingNotes(value) {
+  return typeof value === "string" && Array.from(value).length <= 500 && !/[\u0000\uD800-\uDFFF]/u.test(value);
+}
+
 function restorePendingBookings() {
   try {
     const saved = JSON.parse(sessionStorage.getItem(storageKey) || "[]");
@@ -99,10 +103,13 @@ function restorePendingBookings() {
           /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(pending.key) &&
           pending.body && /^slot_[A-Za-z0-9_-]+$/.test(pending.body.slotId) &&
           Object.hasOwn(services, pending.body.service) &&
+          (!Object.hasOwn(pending.body, "notes") || validBookingNotes(pending.body.notes)) &&
           typeof pending.summary === "string" && pending.summary.length <= 500) {
+        const body = { slotId: pending.body.slotId, service: pending.body.service };
+        if (Object.hasOwn(pending.body, "notes")) body.notes = pending.body.notes;
         pendingBookings.set(pending.userId, {
           userId: pending.userId, key: pending.key,
-          body: { slotId: pending.body.slotId, service: pending.body.service }, summary: pending.summary,
+          body, summary: pending.summary,
         });
       }
     }
@@ -150,6 +157,8 @@ function updateControls() {
   ui["slot-options"].disabled = blocked;
   ui["book-button"].disabled = !customer() || !selected || blocked || bookingBusy;
   ui["book-button"].hidden = Boolean(pending);
+  ui["booking-notes"].disabled = !customer() || blocked || bookingBusy;
+  if (pending) ui["booking-notes"].value = pending.body.notes || "";
   ui["retry-button"].hidden = !pending;
   ui["retry-button"].disabled = !customer() || bookingBusy;
   ui["appointments-button"].disabled = !customer();
@@ -198,6 +207,7 @@ function clearSelection() {
 }
 
 function resetAccountViews() {
+  ui["booking-notes"].value = "";
   managementAttempt += 1;
   changeAvailabilityAttempt += 1;
   staffAvailabilityAttempt += 1;
@@ -763,9 +773,16 @@ async function book() {
   let pending = pendingForUser();
   if (!pending) {
     if (!selected) return;
+    const notes = ui["booking-notes"].value;
+    if (!validBookingNotes(notes)) {
+      ui["booking-status"].textContent = "Use plain-text notes of at most 500 characters.";
+      return;
+    }
+    const body = { slotId: selected.slotId, service: selected.service };
+    if (notes !== "") body.notes = notes;
     pending = {
       userId: user.id, key: crypto.randomUUID(),
-      body: { slotId: selected.slotId, service: selected.service }, summary: selected.summary,
+      body, summary: selected.summary,
     };
     pendingBookings.set(user.id, pending);
     savePendingBookings();
@@ -796,6 +813,7 @@ async function book() {
       return;
     }
     pendingBookings.delete(pending.userId);
+    if (result.status === 201) ui["booking-notes"].value = "";
     savePendingBookings();
     selected = null;
     clearSelection();
